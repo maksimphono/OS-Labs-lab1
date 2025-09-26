@@ -57,29 +57,61 @@ typedef struct {
     bool global_error;
     int exit_code;
 } CommandExecutionResult_t;
+#define DEFAULT_EXECUTION_RESULT { \
+    false, \
+    0 \
+}
+
+typedef char* Token_t;
 
 CommandExecutionResult_t* execute_command(char* raw_command, CommandExecutionResult_t* execution_result) {
     return execution_result;
 }
 
+u_int32_t count_tokens(char* command) {
+    if (command == NULL) return 0;
+    u_int32_t tokens = 0;
+
+    for (u_int32_t i = 0; i < strlen(command); i++) {
+        if (command[i] == ' ') tokens++;
+    }
+
+    return tokens;
+}
+
+Token_t* tokenize(char* command) {
+    // returns tokens of the command (all words, separated by space)
+    u_int32_t tokens_length = count_tokens(command) + 1;
+    Token_t* tokens = (Token_t*)malloc(tokens_length * sizeof(Token_t));
+
+
+
+    return tokens;
+}
+
 char* read_command_from_terminal() {
+    char* raw_command = NULL;
+    size_t command_length = 0;
+    ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
+
+
+    
     return NULL;
 }
 
 int main() {
     char* raw_command = NULL;
-    CommandExecutionResult_t* result = NULL;
+    CommandExecutionResult_t result = DEFAULT_EXECUTION_RESULT;
 
     while(1) {
         print_prompt();
         
         raw_command = read_command_from_terminal();
 
-        result = execute_command(raw_command, result);
+        execute_command(raw_command, &result);
 
-        if (result == NULL || result->global_error) {
-            perror("Internal error, something went horribly wrong!\n");
-            fflush(stderr);
+        if (result.global_error) {
+            print_execution_error();
             exit(1);
         }
     }
