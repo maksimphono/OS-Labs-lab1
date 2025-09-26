@@ -64,7 +64,14 @@ typedef struct {
 
 typedef char* Token_t;
 
+Token_t* tokenize(char*);
+
+void cleanup(char* raw_command){
+    free(raw_command);
+}
+
 CommandExecutionResult_t* execute_command(char* raw_command, CommandExecutionResult_t* execution_result) {
+    tokenize(raw_command);
     return execution_result;
 }
 
@@ -84,7 +91,17 @@ Token_t* tokenize(char* command) {
     u_int32_t tokens_length = count_tokens(command) + 1;
     Token_t* tokens = (Token_t*)malloc(tokens_length * sizeof(Token_t));
 
+    //printf("%s\n", command);
+    Token_t token = strtok(command, " ");
+    u_int32_t i = 0;
 
+    while (token != NULL) {
+        tokens[i++] = token;
+
+        token = strtok(NULL, " ");
+    }
+
+    //printf("%s, %s, %s\n", tokens[0], tokens[1], tokens[2]);
 
     return tokens;
 }
@@ -94,9 +111,7 @@ char* read_command_from_terminal() {
     size_t command_length = 0;
     ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
 
-
-    
-    return NULL;
+    return raw_command;
 }
 
 int main() {
@@ -112,8 +127,11 @@ int main() {
 
         if (result.global_error) {
             print_execution_error();
+            cleanup(raw_command);
             exit(1);
         }
+
+        cleanup(raw_command);
     }
 
     return 0;
