@@ -71,11 +71,26 @@ typedef struct {
 } Cmd_Handler_map_entry_t;
 
 void handle_buildin_cd(Token_t* tokens) {
-    printf("Do %s\n", tokens[0]);
+    printf("Do cd\n");
+}
+
+void handle_buildin_env(Token_t* tokens) {
+    printf("Do env\n");
+}
+
+void handle_buildin_export(Token_t* tokens) {
+    printf("Do export\n");
+}
+
+void handle_buildin_exit(Token_t* tokens) {
+    exit(0);
 }
 
 Cmd_Handler_map_entry_t cmd_handler_map[] = {
-    {"cd", handle_buildin_cd}
+    {"cd", handle_buildin_cd},
+    {"env", handle_buildin_env},
+    {"export", handle_buildin_export},
+    {"exit", handle_buildin_exit}
 };
 const size_t cmd_handler_map_size = sizeof(cmd_handler_map) / sizeof(Cmd_Handler_map_entry_t);
 
@@ -87,12 +102,10 @@ void cleanup(char* raw_command){
 }
 
 Handler_fn find_buildin_handler(Token_t cmd){
-    Handler_fn handler = NULL;
-
     for (u_int32_t i = 0; i < cmd_handler_map_size; i++) {
+        //printf("%s == %s", cmd, cmd_handler_map[i].cmd);
         if (strcmp(cmd, cmd_handler_map[i].cmd) == 0) {
-            handler = cmd_handler_map[i].handler;
-            return handler;
+            return cmd_handler_map[i].handler;
         }
     }
 
@@ -111,12 +124,12 @@ void execute_buildin_command(Token_t* tokens, CommandExecutionResult_t* executio
 }
 
 bool is_buildin(char* cmd){
-    return (strcmp(cmd, "cd") == 0);
+    return find_buildin_handler(cmd) != NULL;
 }
 
 CommandExecutionResult_t* execute_command(char* raw_command, CommandExecutionResult_t* execution_result) {
     Token_t* tokens = tokenize(raw_command);
-    
+
     if (is_buildin(tokens[0])) {
         execute_buildin_command(tokens, execution_result);
     } else {
@@ -162,6 +175,7 @@ char* read_command_from_terminal() {
     size_t command_length = 0;
     ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
 
+    raw_command[bytes_read - 1] = '\0';
     return raw_command;
 }
 
