@@ -12,6 +12,8 @@
 
 #include <stdbool.h>
 
+#define VERSION "0.0.1"
+
 //
 // You should use the following functions to print information
 // Do not modify these functions
@@ -53,6 +55,17 @@ void print_blocked_syscall(char* syscall_name, int count, ...) {
 // You can add your own functions here
 //
 
+#define DEFAULT_ENV_PATH "/bin"
+#define DEFAULT_ENV_LANG "en_US.UTF-8"
+#define DEFAULT_ENV_VERSION VERSION
+
+
+struct {
+    char* current_path;
+} global_state = {
+    NULL
+};
+
 typedef struct {
     bool global_error;
     int exit_code;
@@ -70,16 +83,42 @@ typedef struct {
     Handler_fn handler;
 } Cmd_Handler_map_entry_t;
 
+void init_environment() {
+    const char* wd = getenv("PWD");
+
+    if (clearenv() != 0) {
+        print_execution_error();
+        exit(1);
+    }
+
+    setenv("PATH", DEFAULT_ENV_PATH, 0);
+    setenv("HOME", wd, 0);
+    setenv("PWD", wd, 0);
+    setenv("OLDPWD", wd, 0);
+    setenv("LANG", DEFAULT_ENV_LANG, 0);
+    setenv("ESH_VERSION", DEFAULT_ENV_VERSION, 0);
+}
+
 void handle_buildin_cd(Token_t* tokens) {
-    printf("Do cd\n");
+    char* path = tokens[1];
+    setenv("PWD", path, 1);
+    //readlink("/proc/self/exe", path, 99);
+
+    //if (global_state.current_path ==  NULL)
+    //strcpy(path, global_state.current_path);
+    //printf("Path: %s", global_state.current_path);
 }
 
 void handle_buildin_env(Token_t* tokens) {
     printf("Do env\n");
+    for (char** env_var = __environ; *env_var != NULL; env_var++) {
+        puts(*env_var);
+    }
 }
 
 void handle_buildin_export(Token_t* tokens) {
     printf("Do export\n");
+    
 }
 
 void handle_buildin_exit(Token_t* tokens) {
@@ -92,6 +131,7 @@ Cmd_Handler_map_entry_t cmd_handler_map[] = {
     {"export", handle_buildin_export},
     {"exit", handle_buildin_exit}
 };
+
 const size_t cmd_handler_map_size = sizeof(cmd_handler_map) / sizeof(Cmd_Handler_map_entry_t);
 
 
@@ -179,9 +219,11 @@ char* read_command_from_terminal() {
     return raw_command;
 }
 
-int main() {
+int main(int arg_n, char** arg_vc) {
     char* raw_command = NULL;
     CommandExecutionResult_t result = DEFAULT_EXECUTION_RESULT;
+
+    init_environment();
 
     while(1) {
         print_prompt();
