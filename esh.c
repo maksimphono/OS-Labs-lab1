@@ -118,7 +118,10 @@ void handle_buildin_env(Token_t* tokens) {
 
 void handle_buildin_export(Token_t* tokens) {
     printf("Do export\n");
-    
+    char* name = strtok(tokens[1], "=");
+    char* value = strtok(NULL, "=");
+
+    setenv(name, value, 1);
 }
 
 void handle_buildin_exit(Token_t* tokens) {
