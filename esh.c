@@ -77,7 +77,7 @@ typedef struct {
 
 typedef char* Token_t;
 
-typedef void (*Handler_fn)(Token_t*);
+typedef void (*Handler_fn)(Token_t*, size_t);
 typedef struct {
     const char* cmd;
     Handler_fn handler;
@@ -99,38 +99,40 @@ void init_environment() {
     setenv("ESH_VERSION", DEFAULT_ENV_VERSION, 0);
 }
 
-void handle_buildin_cd(Token_t* tokens) {
+void handle_buildin_cd(Token_t* tokens, size_t tokens_leng) {
+    if (tokens_leng != 2) {
+        print_invalid_syntax();
+        return;
+    }
     char* path = tokens[1];
     setenv("PWD", path, 1);
-    //readlink("/proc/self/exe", path, 99);
-
-    //if (global_state.current_path ==  NULL)
-    //strcpy(path, global_state.current_path);
-    //printf("Path: %s", global_state.current_path);
 }
 
-void handle_buildin_env(Token_t* tokens) {
+void handle_buildin_env(Token_t* tokens,  size_t tokens_leng) {
     printf("Do env\n");
     for (char** env_var = __environ; *env_var != NULL; env_var++) {
         puts(*env_var);
     }
 }
 
-void handle_buildin_export(Token_t* tokens) {
+void handle_buildin_export(Token_t* tokens, size_t tokens_leng) {
     printf("Do export\n");
+    if (tokens_leng < 2) {
+        print_invalid_syntax();
+        return;
+    }
     char* name = strtok(tokens[1], "=");
     char* value = strtok(NULL, "=");
 
     setenv(name, value, 1);
 }
 
-void handle_buildin_exit(Token_t* tokens) {
+void handle_buildin_exit(Token_t* tokens, size_t tokens_leng) {
     exit(0);
 }
 
 Cmd_Handler_map_entry_t cmd_handler_map[] = {
     {"cd", handle_buildin_cd},
-    {"env", handle_buildin_env},
     {"export", handle_buildin_export},
     {"exit", handle_buildin_exit}
 };
@@ -138,7 +140,7 @@ Cmd_Handler_map_entry_t cmd_handler_map[] = {
 const size_t cmd_handler_map_size = sizeof(cmd_handler_map) / sizeof(Cmd_Handler_map_entry_t);
 
 
-Token_t* tokenize(char*);
+Token_t* tokenize(char*, size_t*);
 
 void cleanup(char* raw_command){
     free(raw_command);
@@ -155,7 +157,7 @@ Handler_fn find_buildin_handler(Token_t cmd){
     return NULL;
 }
 
-void execute_buildin_command(Token_t* tokens, CommandExecutionResult_t* execution_result) {
+void execute_buildin_command(Token_t* tokens, size_t tokens_length, CommandExecutionResult_t* execution_result) {
     Handler_fn handler = find_buildin_handler(tokens[0]);
 
     if (handler == NULL) {
@@ -163,7 +165,7 @@ void execute_buildin_command(Token_t* tokens, CommandExecutionResult_t* executio
         exit(1);
     }
 
-    handler(tokens);
+    handler(tokens, tokens_length);
 }
 
 bool is_buildin(char* cmd){
@@ -171,10 +173,13 @@ bool is_buildin(char* cmd){
 }
 
 CommandExecutionResult_t* execute_command(char* raw_command, CommandExecutionResult_t* execution_result) {
-    Token_t* tokens = tokenize(raw_command);
+    size_t tokens_length;
+    Token_t* tokens = tokenize(raw_command, &tokens_length);
+
+    printf("%d\n", sizeof(tokens) / sizeof(Token_t));
 
     if (is_buildin(tokens[0])) {
-        execute_buildin_command(tokens, execution_result);
+        execute_buildin_command(tokens, tokens_length, execution_result);
     } else {
         print_command_not_found();
     }
@@ -193,12 +198,11 @@ u_int32_t count_tokens(char* command) {
     return tokens;
 }
 
-Token_t* tokenize(char* command) {
+Token_t* tokenize(char* command, size_t* tokens_len) {
     // returns tokens of the command (all words, separated by space)
     u_int32_t tokens_length = count_tokens(command) + 1;
     Token_t* tokens = (Token_t*)malloc(tokens_length * sizeof(Token_t));
 
-    //printf("%s\n", command);
     Token_t token = strtok(command, " ");
     u_int32_t i = 0;
 
@@ -209,6 +213,7 @@ Token_t* tokenize(char* command) {
     }
 
     //printf("%s, %s, %s\n", tokens[0], tokens[1], tokens[2]);
+    *tokens_len = tokens_length;
 
     return tokens;
 }
