@@ -121,10 +121,14 @@ void handle_buildin_export(Token_t* tokens, size_t tokens_leng) {
         print_invalid_syntax();
         return;
     }
-    char* name = strtok(tokens[1], "=");
-    char* value = strtok(NULL, "=");
 
-    setenv(name, value, 1);
+    char* name, *value = NULL;
+
+    for (u_int32_t i = 1; i < tokens_leng; i++) {
+        name = strtok(tokens[i], "=");
+        value = strtok(NULL, "=");
+        setenv(name, value, 1);
+    }
 }
 
 void handle_buildin_exit(Token_t* tokens, size_t tokens_leng) {
@@ -134,7 +138,8 @@ void handle_buildin_exit(Token_t* tokens, size_t tokens_leng) {
 Cmd_Handler_map_entry_t cmd_handler_map[] = {
     {"cd", handle_buildin_cd},
     {"export", handle_buildin_export},
-    {"exit", handle_buildin_exit}
+    {"exit", handle_buildin_exit},
+    {"env", handle_buildin_env}
 };
 
 const size_t cmd_handler_map_size = sizeof(cmd_handler_map) / sizeof(Cmd_Handler_map_entry_t);
