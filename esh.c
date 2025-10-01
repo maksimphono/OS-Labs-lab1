@@ -174,11 +174,18 @@ char* read_command_from_terminal() {
     size_t command_length = 0;
     ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
     processed_raw_command = (char*)malloc(command_length * sizeof(char));
+    const char* pattern = "^(\\s*\\|+)|(\\|+\\s*\\|+)|(\\|+\\s*)$"; // multiple pipes in row or spaces between pipes
+
+    //printf("%d", check_regex(raw_command, pattern));
+
+    if (check_regex(raw_command, pattern) == 0) {
+        print_invalid_syntax();
+        return NULL;
+    }
 
     char* src = raw_command;
     char* dest = processed_raw_command;
 
-    //while (*src++ == ' '); // skip spaces at the beginning
     for (; *src != '\0' && *src != '\n'; src++) {
         if (*src == ' ') {
             if (
@@ -325,6 +332,7 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
 }
 
 CommandExecutionResult_t* execute_single_command(char* command, CommandExecutionResult_t* execution_result) {
+    printf("Executing single %s\n", command);
     size_t tokens_length;
     Token_t* tokens = tokenize(command, &tokens_length);
 
@@ -355,7 +363,8 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
 
     while (command != NULL) {
         commands[i] = command;
-        execute_single_command(commands[i++], execution_result);
+        puts(commands[i]);
+        //execute_single_command(commands[i++], execution_result);
 
         command = strtok(NULL, "|");
     }
@@ -377,7 +386,9 @@ int main(int arg_n, char** arg_vc) {
         
         raw_command = read_command_from_terminal();
 
-        execute_commands_worflow(raw_command, &result);
+        if (raw_command != NULL){
+            execute_commands_worflow(raw_command, &result);
+        }
 
         if (result.global_error) {
             print_execution_error();
