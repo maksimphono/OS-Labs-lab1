@@ -61,10 +61,15 @@ void print_blocked_syscall(char* syscall_name, int count, ...) {
 #define DEFAULT_ENV_LANG "en_US.UTF-8"
 #define DEFAULT_ENV_VERSION VERSION
 
+#define EXIT_GRACEFULLY_FLAG_MASK 0xf0
 
+#define EXIT_GRACEFULLY(state) ((state.flags & EXIT_GRACEFULLY_FLAG_MASK))
+#define SET_EXIT_GRACEFULLY(state) (state.flags = (state.flags & EXIT_GRACEFULLY_FLAG_MASK))
 struct {
     char* current_path;
+    bool EXIT_GRACEFULLY;
 } global_state = {
+    NULL,
     NULL
 };
 
@@ -211,7 +216,7 @@ void handle_buildin_export(Token_t* tokens, size_t tokens_leng) {
 }
 
 void handle_buildin_exit(Token_t* tokens, size_t tokens_leng) {
-    exit(0);
+    global_state.EXIT_GRACEFULLY = true;
 }
 
 Cmd_Handler_map_entry_t cmd_handler_map[] = {
@@ -307,6 +312,9 @@ int main(int arg_n, char** arg_vc) {
             print_execution_error();
             cleanup(raw_command);
             exit(1);
+        } else if (global_state.EXIT_GRACEFULLY) {
+            cleanup(raw_command);
+            exit(0);
         }
 
         cleanup(raw_command);
