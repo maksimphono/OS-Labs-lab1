@@ -141,7 +141,7 @@ u_int32_t count_tokens(char* command) {
 Token_t* tokenize(char* command, size_t* tokens_len) {
     // returns tokens of the command (all words, separated by space)
     u_int32_t tokens_length = count_tokens(command) + 1;
-    Token_t* tokens = (Token_t*)malloc(tokens_length * sizeof(Token_t) + 1);
+    Token_t* tokens = (Token_t*)malloc((tokens_length + 1) * sizeof(Token_t));
 
     Token_t token = strtok(command, " ");
     u_int32_t i = 0;
@@ -278,14 +278,14 @@ CommandExecutionResult_t* execute_command(char* raw_command, CommandExecutionRes
     size_t tokens_length;
     Token_t* tokens = tokenize(raw_command, &tokens_length);
 
-    printf("%d\n", sizeof(tokens) / sizeof(Token_t));
-
     if (is_buildin(tokens[0])) {
         execute_buildin_command(tokens, tokens_length, execution_result);
     } else {
         execute_custom_command(tokens, tokens_length, execution_result);
         // print_command_not_found();
     }
+    free(tokens);
+    //printf(tokens[0]);
 
     return execution_result;
 }
