@@ -241,7 +241,6 @@ void execute_buildin_command(Token_t* tokens, size_t tokens_length, CommandExecu
 
     if (handler == NULL) {
         print_command_not_found();
-        exit(1);
     }
 
     handler(tokens, tokens_length);
@@ -256,13 +255,21 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
         print_execution_error();
     } else if (pid == 0) {
         execvp(tokens[0], tokens);
+
         if (errno == ENOENT){
             print_command_not_found();
         }
     } else {
         int status;
+
         if (waitpid(pid, &status, 0) == -1) {
             print_execution_error();
+        } else if (WIFEXITED(status)) {
+            int exit_code = WEXITSTATUS(status);
+
+            if (exit_code != 0) {
+                print_execution_error();
+            }
         }
     }
 }
