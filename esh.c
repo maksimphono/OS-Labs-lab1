@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <regex.h>
 
 #include <stdbool.h>
 
@@ -83,6 +84,20 @@ typedef struct {
     Handler_fn handler;
 } Cmd_Handler_map_entry_t;
 
+int check_regex(char* str, const char* pattern) {
+    regex_t regex;
+    int reti;
+
+    reti = regcomp(&regex, pattern, REG_EXTENDED);
+
+    if (reti) {
+        print_execution_error();
+        return reti;
+    }
+
+    return regexec(&regex, str, 0, NULL, 0);
+}
+
 void init_environment() {
     const char* wd = getenv("PWD");
 
@@ -123,11 +138,15 @@ void handle_buildin_export(Token_t* tokens, size_t tokens_leng) {
     }
 
     char* name, *value = NULL;
+    const char* pattern = "\\w+=[^=]+";
 
     for (u_int32_t i = 1; i < tokens_leng; i++) {
-        name = strtok(tokens[i], "=");
-        value = strtok(NULL, "=");
-        setenv(name, value, 1);
+        if (check_regex(tokens[i], pattern) == 0) {
+            name = strtok(tokens[i], "=");
+            value = strtok(NULL, "=");
+
+            setenv(name, value, 1);
+        }
     }
 }
 
