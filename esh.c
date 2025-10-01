@@ -109,7 +109,11 @@ int check_regex(char* str, const char* pattern) {
         return reti;
     }
 
-    return regexec(&regex, str, 0, NULL, 0);
+    reti = regexec(&regex, str, 0, NULL, 0);
+
+    regfree(&regex);
+
+    return reti;
 }
 
 void init_environment() {
