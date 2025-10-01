@@ -11,6 +11,7 @@
 #include <signal.h>
 #include <regex.h>
 
+#include <errno.h>
 #include <stdbool.h>
 
 #define VERSION "0.0.1"
@@ -140,7 +141,7 @@ u_int32_t count_tokens(char* command) {
 Token_t* tokenize(char* command, size_t* tokens_len) {
     // returns tokens of the command (all words, separated by space)
     u_int32_t tokens_length = count_tokens(command) + 1;
-    Token_t* tokens = (Token_t*)malloc(tokens_length * sizeof(Token_t));
+    Token_t* tokens = (Token_t*)malloc(tokens_length * sizeof(Token_t) + 1);
 
     Token_t token = strtok(command, " ");
     u_int32_t i = 0;
@@ -153,6 +154,7 @@ Token_t* tokenize(char* command, size_t* tokens_len) {
 
     //printf("%s, %s, %s\n", tokens[0], tokens[1], tokens[2]);
     *tokens_len = tokens_length;
+    tokens[tokens_length] = NULL;
 
     return tokens;
 }
@@ -245,6 +247,25 @@ void execute_buildin_command(Token_t* tokens, size_t tokens_length, CommandExecu
     handler(tokens, tokens_length);
 }
 
+void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecutionResult_t* execution_result){
+    pid_t pid;
+
+    pid = fork();
+
+    if (pid == -1) {
+        print_execution_error();
+    } else if (pid == 0) {
+        execvp(tokens[0], tokens);
+        if (errno == ENOENT){
+            print_command_not_found();
+        }
+    } else {
+        int status;
+        if (waitpid(pid, &status, 0) == -1) {
+            print_execution_error();
+        }
+    }
+}
 
 CommandExecutionResult_t* execute_command(char* raw_command, CommandExecutionResult_t* execution_result) {
     size_t tokens_length;
@@ -255,7 +276,8 @@ CommandExecutionResult_t* execute_command(char* raw_command, CommandExecutionRes
     if (is_buildin(tokens[0])) {
         execute_buildin_command(tokens, tokens_length, execution_result);
     } else {
-        print_command_not_found();
+        execute_custom_command(tokens, tokens_length, execution_result);
+        // print_command_not_found();
     }
 
     return execution_result;
