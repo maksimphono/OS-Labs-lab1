@@ -83,7 +83,15 @@ typedef struct {
     const char* cmd;
     Handler_fn handler;
 } Cmd_Handler_map_entry_t;
-
+// ************************************************************************************
+// <<initializations>>
+// ************************************************************************************
+Token_t* tokenize(char*, size_t*);
+void cleanup(char* raw_command);
+Handler_fn find_buildin_handler(Token_t cmd);
+// ************************************************************************************
+// <<helpers>>
+// ************************************************************************************
 int check_regex(char* str, const char* pattern) {
     regex_t regex;
     int reti;
@@ -112,6 +120,56 @@ void init_environment() {
     setenv("OLDPWD", wd, 0);
     setenv("LANG", DEFAULT_ENV_LANG, 0);
     setenv("ESH_VERSION", DEFAULT_ENV_VERSION, 0);
+}
+
+void cleanup(char* raw_command){
+    free(raw_command);
+}
+
+u_int32_t count_tokens(char* command) {
+    if (command == NULL) return 0;
+    u_int32_t tokens = 0;
+
+    for (u_int32_t i = 0; i < strlen(command); i++) {
+        if (command[i] == ' ') tokens++;
+    }
+
+    return tokens;
+}
+
+Token_t* tokenize(char* command, size_t* tokens_len) {
+    // returns tokens of the command (all words, separated by space)
+    u_int32_t tokens_length = count_tokens(command) + 1;
+    Token_t* tokens = (Token_t*)malloc(tokens_length * sizeof(Token_t));
+
+    Token_t token = strtok(command, " ");
+    u_int32_t i = 0;
+
+    while (token != NULL) {
+        tokens[i++] = token;
+
+        token = strtok(NULL, " ");
+    }
+
+    //printf("%s, %s, %s\n", tokens[0], tokens[1], tokens[2]);
+    *tokens_len = tokens_length;
+
+    return tokens;
+}
+
+char* read_command_from_terminal() {
+    char* raw_command = NULL;
+    size_t command_length = 0;
+    ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
+
+    raw_command[bytes_read - 1] = '\0';
+    return raw_command;
+}
+// ************************************************************************************
+// <<buildin handlers>>
+// ************************************************************************************
+bool is_buildin(char* cmd){
+    return find_buildin_handler(cmd) != NULL;
 }
 
 void handle_buildin_cd(Token_t* tokens, size_t tokens_leng) {
@@ -163,13 +221,6 @@ Cmd_Handler_map_entry_t cmd_handler_map[] = {
 
 const size_t cmd_handler_map_size = sizeof(cmd_handler_map) / sizeof(Cmd_Handler_map_entry_t);
 
-
-Token_t* tokenize(char*, size_t*);
-
-void cleanup(char* raw_command){
-    free(raw_command);
-}
-
 Handler_fn find_buildin_handler(Token_t cmd){
     for (u_int32_t i = 0; i < cmd_handler_map_size; i++) {
         //printf("%s == %s", cmd, cmd_handler_map[i].cmd);
@@ -180,7 +231,9 @@ Handler_fn find_buildin_handler(Token_t cmd){
 
     return NULL;
 }
-
+// ************************************************************************************
+// <<executors>>
+// ************************************************************************************
 void execute_buildin_command(Token_t* tokens, size_t tokens_length, CommandExecutionResult_t* execution_result) {
     Handler_fn handler = find_buildin_handler(tokens[0]);
 
@@ -192,9 +245,6 @@ void execute_buildin_command(Token_t* tokens, size_t tokens_length, CommandExecu
     handler(tokens, tokens_length);
 }
 
-bool is_buildin(char* cmd){
-    return find_buildin_handler(cmd) != NULL;
-}
 
 CommandExecutionResult_t* execute_command(char* raw_command, CommandExecutionResult_t* execution_result) {
     size_t tokens_length;
@@ -209,46 +259,6 @@ CommandExecutionResult_t* execute_command(char* raw_command, CommandExecutionRes
     }
 
     return execution_result;
-}
-
-u_int32_t count_tokens(char* command) {
-    if (command == NULL) return 0;
-    u_int32_t tokens = 0;
-
-    for (u_int32_t i = 0; i < strlen(command); i++) {
-        if (command[i] == ' ') tokens++;
-    }
-
-    return tokens;
-}
-
-Token_t* tokenize(char* command, size_t* tokens_len) {
-    // returns tokens of the command (all words, separated by space)
-    u_int32_t tokens_length = count_tokens(command) + 1;
-    Token_t* tokens = (Token_t*)malloc(tokens_length * sizeof(Token_t));
-
-    Token_t token = strtok(command, " ");
-    u_int32_t i = 0;
-
-    while (token != NULL) {
-        tokens[i++] = token;
-
-        token = strtok(NULL, " ");
-    }
-
-    //printf("%s, %s, %s\n", tokens[0], tokens[1], tokens[2]);
-    *tokens_len = tokens_length;
-
-    return tokens;
-}
-
-char* read_command_from_terminal() {
-    char* raw_command = NULL;
-    size_t command_length = 0;
-    ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
-
-    raw_command[bytes_read - 1] = '\0';
-    return raw_command;
 }
 
 int main(int arg_n, char** arg_vc) {
