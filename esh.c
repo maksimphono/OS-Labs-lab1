@@ -170,9 +170,11 @@ Token_t* tokenize(char* command, size_t* tokens_len) {
     u_int32_t i = 0;
 
     while (token != NULL) {
-        tokens[i++] = token;
+        tokens[i] = (Token_t)malloc(strlen(token) * sizeof(char));
+        strcpy(tokens[i], token);
 
         token = strtok(NULL, " ");
+        i++;
     }
 
     //printf("%s, %s, %s\n", tokens[0], tokens[1], tokens[2]);
@@ -383,6 +385,9 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
         execute_custom_command(tokens, tokens_length, execution_result);
         // print_command_not_found();
     }
+    for (int i = 0; i < tokens_length; i++) {
+        free(tokens[i]);
+    }
     free(tokens);
     //printf(tokens[0]);
 
@@ -405,15 +410,19 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
     while (command != NULL) {
         commands[i] = (char*)malloc(strlen(command) * sizeof(char));
         strcpy(commands[i], command);
-        printf("Copied command: %s\n", commands[i]);
         //puts(commands[i]);
-        execute_single_command(commands[i], execution_result);
-        puts("Execution complete");
-        printf("Raw after execution: %s\n", raw_command);
 
         command = strtok(NULL, "|");
-        printf("Scanned command: %s\n", command);
+        //printf("Scanned command: %s\n", command);
         i++;
+    }
+
+
+    for (int j = 0; j < commands_num; j++) {
+        //printf("Copied command: %s\n", commands[i]);
+        execute_single_command(commands[j], execution_result);
+        //puts("Execution complete");
+        //printf("Raw after execution: %s\n", raw_command);
     }
 
     // printf("Commands: %s, %s, %s\n", commands[0], commands[1], commands[2]);
