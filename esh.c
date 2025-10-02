@@ -111,7 +111,8 @@ Handler_fn find_buildin_handler(Token_t cmd);
  ██    ██     ██        ██     ██             ▀██ 
  ▀██▄▄██▀     ██      ▄▄██▄▄   ██▄▄▄▄▄▄  █▄▄▄▄▄█▀ 
    ▀▀▀▀       ▀▀      ▀▀▀▀▀▀   ▀▀▀▀▀▀▀▀   ▀▀▀▀▀  
-*/ 
+*/
+
 int check_regex(char* str, const char* pattern) {
     regex_t regex;
     int reti;
@@ -198,10 +199,9 @@ char* read_command_from_terminal() {
     char* processed_raw_command = NULL;
     size_t command_length = 0;
     ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
-    processed_raw_command = (char*)malloc((bytes_read + 1) * sizeof(char));
     const char* pattern = "^(\\s*\\|+)|(\\|+\\s*\\|+)|(\\|+\\s*)$"; // multiple pipes in row or spaces between pipes
 
-    //printf("%d", check_regex(raw_command, pattern));
+    processed_raw_command = (char*)malloc((bytes_read + 1) * sizeof(char));    
 
     if (check_regex(raw_command, pattern) == 0) {
         print_invalid_syntax();
@@ -235,18 +235,14 @@ char* read_command_from_terminal() {
     }
 
     size_t processed_length = (size_t)(dest - processed_raw_command);
-    //printf("%d\n", processed_length);
 
     if (processed_raw_command[processed_length - 1] == ' ') {
-        --processed_length;
+        processed_length--;
     }
 
     processed_raw_command[processed_length] = '\0';
 
     free(raw_command);
-
-    //printf("Processed command: %s\n", processed_raw_command);
-    //printf("%d\n", strlen(processed_raw_command));
 
     return processed_raw_command;
 }
@@ -378,23 +374,16 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
     }
 }
 
-
-// TODO: fix issue with unabling to execute commands one after another within a pipe
 CommandExecutionResult_t* execute_single_command(char* command, CommandExecutionResult_t* execution_result) {
-    //printf("Executing single %s\n", command);
     size_t tokens_length;
-    //return execution_result;
     Token_t* tokens = tokenize(command, &tokens_length, ' ');
     
     if (is_buildin(tokens[0])) {
         execute_buildin_command(tokens, tokens_length, execution_result);
     } else {
         execute_custom_command(tokens, tokens_length, execution_result);
-        // print_command_not_found();
     }
     clean_tokens(tokens, tokens_length);
-    //free(tokens);
-    //printf(tokens[0]);
 
     return execution_result;
 }
@@ -409,16 +398,11 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
     size_t commands_num = 0;
     Token_t* commands = tokenize(raw_command, &commands_num, '|');
 
-    for (int i = 0; i < commands_num; i++) {
-        //printf("Copied command: %s\n", commands[i]);
+    for (size_t i = 0; i < commands_num; i++) {
         execute_single_command(commands[i], execution_result);
-        //puts("Execution complete");
-        //printf("Raw after execution: %s\n", raw_command);
     }
     clean_tokens(commands, commands_num);
-    // printf("Commands: %s, %s, %s\n", commands[0], commands[1], commands[2]);
     
-    //exit(0);
     return execution_result;
 }
 /*                      
