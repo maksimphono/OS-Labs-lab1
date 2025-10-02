@@ -104,13 +104,13 @@ void cleanup(char* raw_command);
 Handler_fn find_buildin_handler(Token_t cmd);
 /* <<helpers
 
- ▄▄    ▄▄  ▄▄▄▄▄▄▄▄  ▄▄        ▄▄▄▄▄▄    ▄▄▄▄▄▄▄▄  ▄▄▄▄▄▄      ▄▄▄▄   
- ██    ██  ██▀▀▀▀▀▀  ██        ██▀▀▀▀█▄  ██▀▀▀▀▀▀  ██▀▀▀▀██  ▄█▀▀▀▀█  
- ██    ██  ██        ██        ██    ██  ██        ██    ██  ██▄      
- ████████  ███████   ██        ██████▀   ███████   ███████    ▀████▄  
- ██    ██  ██        ██        ██        ██        ██  ▀██▄       ▀██ 
- ██    ██  ██▄▄▄▄▄▄  ██▄▄▄▄▄▄  ██        ██▄▄▄▄▄▄  ██    ██  █▄▄▄▄▄█▀ 
- ▀▀    ▀▀  ▀▀▀▀▀▀▀▀  ▀▀▀▀▀▀▀▀  ▀▀        ▀▀▀▀▀▀▀▀  ▀▀    ▀▀▀  ▀▀▀▀▀ 
+ ▄▄    ▄▄  ▄▄▄▄▄▄▄▄   ▄▄▄▄▄▄   ▄▄          ▄▄▄▄   
+ ██    ██  ▀▀▀██▀▀▀   ▀▀██▀▀   ██        ▄█▀▀▀▀█  
+ ██    ██     ██        ██     ██        ██▄      
+ ██    ██     ██        ██     ██         ▀████▄  
+ ██    ██     ██        ██     ██             ▀██ 
+ ▀██▄▄██▀     ██      ▄▄██▄▄   ██▄▄▄▄▄▄  █▄▄▄▄▄█▀ 
+   ▀▀▀▀       ▀▀      ▀▀▀▀▀▀   ▀▀▀▀▀▀▀▀   ▀▀▀▀▀  
 */ 
 int check_regex(char* str, const char* pattern) {
     regex_t regex;
@@ -227,12 +227,14 @@ char* read_command_from_terminal() {
     //printf("%d\n", processed_length);
 
     if (processed_raw_command[processed_length - 1] == ' ') {
-        processed_raw_command[--processed_length] = '\0';
+        --processed_length;
     }
+
+    processed_raw_command[processed_length] = '\0';
 
     free(raw_command);
 
-    //puts(processed_raw_command);
+    printf("Processed command: %s\n", processed_raw_command);
     //printf("%d\n", strlen(processed_raw_command));
 
     return processed_raw_command;
@@ -370,7 +372,7 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
 CommandExecutionResult_t* execute_single_command(char* command, CommandExecutionResult_t* execution_result) {
     printf("Executing single %s\n", command);
     size_t tokens_length;
-    return execution_result;
+    //return execution_result;
     Token_t* tokens = tokenize(command, &tokens_length);
 
     
@@ -416,7 +418,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
 
     // printf("Commands: %s, %s, %s\n", commands[0], commands[1], commands[2]);
     commands[commands_num] = NULL;
-    exit(0);
+    //exit(0);
     return execution_result;
 }
 /*                      
@@ -440,6 +442,7 @@ int main(int arg_n, char** arg_vc) {
         raw_command = read_command_from_terminal();
 
         if (raw_command != NULL){
+            //execute_single_command(raw_command, &result);
             execute_commands_worflow(raw_command, &result);
         }
 
