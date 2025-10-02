@@ -89,15 +89,29 @@ typedef struct {
     const char* cmd;
     Handler_fn handler;
 } Cmd_Handler_map_entry_t;
-// ************************************************************************************
-// <<initializations>>
-// ************************************************************************************
+/*
+  ▄▄▄▄▄▄   ▄▄▄   ▄▄   ▄▄▄▄▄▄   ▄▄▄▄▄▄▄▄   ▄▄▄▄▄▄      ▄▄     ▄▄         ▄▄▄▄▄▄   ▄▄▄▄▄▄▄▄     ▄▄     ▄▄▄▄▄▄▄▄   ▄▄▄▄▄▄     ▄▄▄▄    ▄▄▄   ▄▄    ▄▄▄▄   
+  ▀▀██▀▀   ███   ██   ▀▀██▀▀   ▀▀▀██▀▀▀   ▀▀██▀▀     ████    ██         ▀▀██▀▀   ▀▀▀▀▀███    ████    ▀▀▀██▀▀▀   ▀▀██▀▀    ██▀▀██   ███   ██  ▄█▀▀▀▀█  
+    ██     ██▀█  ██     ██        ██        ██       ████    ██           ██         ██▀     ████       ██        ██     ██    ██  ██▀█  ██  ██▄      
+    ██     ██ ██ ██     ██        ██        ██      ██  ██   ██           ██       ▄██▀     ██  ██      ██        ██     ██    ██  ██ ██ ██   ▀████▄  
+    ██     ██  █▄██     ██        ██        ██      ██████   ██           ██      ▄██       ██████      ██        ██     ██    ██  ██  █▄██       ▀██ 
+  ▄▄██▄▄   ██   ███   ▄▄██▄▄      ██      ▄▄██▄▄   ▄██  ██▄  ██▄▄▄▄▄▄   ▄▄██▄▄   ███▄▄▄▄▄  ▄██  ██▄     ██      ▄▄██▄▄    ██▄▄██   ██   ███  █▄▄▄▄▄█▀ 
+  ▀▀▀▀▀▀   ▀▀   ▀▀▀   ▀▀▀▀▀▀      ▀▀      ▀▀▀▀▀▀   ▀▀    ▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀▀▀   ▀▀▀▀▀▀▀▀  ▀▀    ▀▀     ▀▀      ▀▀▀▀▀▀     ▀▀▀▀    ▀▀   ▀▀▀   ▀▀▀▀▀  
+
+*/
 Token_t* tokenize(char*, size_t*);
 void cleanup(char* raw_command);
 Handler_fn find_buildin_handler(Token_t cmd);
-// ************************************************************************************
-// <<helpers>>
-// ************************************************************************************
+/* <<helpers
+
+ ▄▄    ▄▄  ▄▄▄▄▄▄▄▄  ▄▄        ▄▄▄▄▄▄    ▄▄▄▄▄▄▄▄  ▄▄▄▄▄▄      ▄▄▄▄   
+ ██    ██  ██▀▀▀▀▀▀  ██        ██▀▀▀▀█▄  ██▀▀▀▀▀▀  ██▀▀▀▀██  ▄█▀▀▀▀█  
+ ██    ██  ██        ██        ██    ██  ██        ██    ██  ██▄      
+ ████████  ███████   ██        ██████▀   ███████   ███████    ▀████▄  
+ ██    ██  ██        ██        ██        ██        ██  ▀██▄       ▀██ 
+ ██    ██  ██▄▄▄▄▄▄  ██▄▄▄▄▄▄  ██        ██▄▄▄▄▄▄  ██    ██  █▄▄▄▄▄█▀ 
+ ▀▀    ▀▀  ▀▀▀▀▀▀▀▀  ▀▀▀▀▀▀▀▀  ▀▀        ▀▀▀▀▀▀▀▀  ▀▀    ▀▀▀  ▀▀▀▀▀ 
+*/ 
 int check_regex(char* str, const char* pattern) {
     regex_t regex;
     int reti;
@@ -210,23 +224,30 @@ char* read_command_from_terminal() {
     }
 
     size_t processed_length = (size_t)(dest - processed_raw_command);
-    printf("%d\n", processed_length);
+    //printf("%d\n", processed_length);
 
     if (processed_raw_command[processed_length - 1] == ' ') {
-        puts("sp");
         processed_raw_command[--processed_length] = '\0';
     }
 
     free(raw_command);
 
-    puts(processed_raw_command);
-    printf("%d\n", strlen(processed_raw_command));
+    //puts(processed_raw_command);
+    //printf("%d\n", strlen(processed_raw_command));
 
     return processed_raw_command;
 }
-// ************************************************************************************
-// <<buildin handlers>>
-// ************************************************************************************
+
+/*
+ ▄▄▄▄▄▄    ▄▄    ▄▄   ▄▄▄▄▄▄   ▄▄        ▄▄▄▄▄      ▄▄▄▄▄▄   ▄▄▄   ▄▄    ▄▄▄▄   
+ ██▀▀▀▀██  ██    ██   ▀▀██▀▀   ██        ██▀▀▀██    ▀▀██▀▀   ███   ██  ▄█▀▀▀▀█  
+ ██    ██  ██    ██     ██     ██        ██    ██     ██     ██▀█  ██  ██▄      
+ ███████   ██    ██     ██     ██        ██    ██     ██     ██ ██ ██   ▀████▄  
+ ██    ██  ██    ██     ██     ██        ██    ██     ██     ██  █▄██       ▀██ 
+ ██▄▄▄▄██  ▀██▄▄██▀   ▄▄██▄▄   ██▄▄▄▄▄▄  ██▄▄▄██    ▄▄██▄▄   ██   ███  █▄▄▄▄▄█▀ 
+ ▀▀▀▀▀▀▀     ▀▀▀▀     ▀▀▀▀▀▀   ▀▀▀▀▀▀▀▀  ▀▀▀▀▀      ▀▀▀▀▀▀   ▀▀   ▀▀▀   ▀▀▀▀▀  
+*/
+
 bool is_buildin(char* cmd){
     return find_buildin_handler(cmd) != NULL;
 }
@@ -290,9 +311,18 @@ Handler_fn find_buildin_handler(Token_t cmd){
 
     return NULL;
 }
-// ************************************************************************************
-// <<executors>>
-// ************************************************************************************
+
+/*
+                                                                                          
+ ▄▄▄▄▄▄▄▄  ▄▄▄  ▄▄▄  ▄▄▄▄▄▄▄▄     ▄▄▄▄   ▄▄    ▄▄  ▄▄▄▄▄▄▄▄    ▄▄▄▄    ▄▄▄▄▄▄      ▄▄▄▄   
+ ██▀▀▀▀▀▀   ██▄▄██   ██▀▀▀▀▀▀   ██▀▀▀▀█  ██    ██  ▀▀▀██▀▀▀   ██▀▀██   ██▀▀▀▀██  ▄█▀▀▀▀█  
+ ██          ████    ██        ██▀       ██    ██     ██     ██    ██  ██    ██  ██▄      
+ ███████      ██     ███████   ██        ██    ██     ██     ██    ██  ███████    ▀████▄  
+ ██          ████    ██        ██▄       ██    ██     ██     ██    ██  ██  ▀██▄       ▀██ 
+ ██▄▄▄▄▄▄   ██  ██   ██▄▄▄▄▄▄   ██▄▄▄▄█  ▀██▄▄██▀     ██      ██▄▄██   ██    ██  █▄▄▄▄▄█▀ 
+ ▀▀▀▀▀▀▀▀  ▀▀▀  ▀▀▀  ▀▀▀▀▀▀▀▀     ▀▀▀▀     ▀▀▀▀       ▀▀       ▀▀▀▀    ▀▀    ▀▀▀  ▀▀▀▀▀   
+*/
+
 void execute_buildin_command(Token_t* tokens, size_t tokens_length, CommandExecutionResult_t* execution_result) {
     Handler_fn handler = find_buildin_handler(tokens[0]);
 
@@ -331,11 +361,16 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
     }
 }
 
+
+// TODO: fix issue with unabling to execute commands one after another within a pipe
 CommandExecutionResult_t* execute_single_command(char* command, CommandExecutionResult_t* execution_result) {
     printf("Executing single %s\n", command);
     size_t tokens_length;
+    return execution_result;
     Token_t* tokens = tokenize(command, &tokens_length);
 
+    
+    
     if (is_buildin(tokens[0])) {
         execute_buildin_command(tokens, tokens_length, execution_result);
     } else {
@@ -362,19 +397,33 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
     u_int32_t i = 0;
 
     while (command != NULL) {
-        commands[i] = command;
-        puts(commands[i]);
-        //execute_single_command(commands[i++], execution_result);
+        commands[i] = (char*)malloc(strlen(command) * sizeof(char));
+        strcpy(commands[i], command);
+        printf("Copied command: %s\n", commands[i]);
+        //puts(commands[i]);
+        execute_single_command(commands[i], execution_result);
+        puts("Execution complete");
+        printf("Raw after execution: %s\n", raw_command);
 
         command = strtok(NULL, "|");
+        printf("Scanned command: %s\n", command);
+        i++;
     }
 
     // printf("Commands: %s, %s, %s\n", commands[0], commands[1], commands[2]);
     commands[commands_num] = NULL;
-    //exit(0);
+    exit(0);
     return execution_result;
 }
-
+/*                      
+ ▄▄▄  ▄▄▄     ▄▄      ▄▄▄▄▄▄   ▄▄▄   ▄▄ 
+ ███  ███    ████     ▀▀██▀▀   ███   ██ 
+ ████████    ████       ██     ██▀█  ██ 
+ ██ ██ ██   ██  ██      ██     ██ ██ ██ 
+ ██ ▀▀ ██   ██████      ██     ██  █▄██ 
+ ██    ██  ▄██  ██▄   ▄▄██▄▄   ██   ███ 
+ ▀▀    ▀▀  ▀▀    ▀▀   ▀▀▀▀▀▀   ▀▀   ▀▀▀ 
+*/
 int main(int arg_n, char** arg_vc) {
     char* raw_command = NULL;
     CommandExecutionResult_t result = DEFAULT_EXECUTION_RESULT;
