@@ -170,11 +170,54 @@ Token_t* tokenize(char* command, size_t* tokens_len) {
 
 char* read_command_from_terminal() {
     char* raw_command = NULL;
+    char* processed_raw_command = NULL;
     size_t command_length = 0;
     ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
+    processed_raw_command = (char*)malloc((bytes_read + 1) * sizeof(char));
 
-    raw_command[bytes_read - 1] = '\0';
-    return raw_command;
+    char* src = raw_command;
+    char* dest = processed_raw_command;
+
+    //while (*src++ == ' '); // skip spaces at the beginning
+    for (; *src != '\0' && *src != '\n'; src++) {
+        if (*src == ' ') {
+            if (
+                dest == processed_raw_command || 
+                *(dest - 1) == ' ' || // spaces must not be consequent
+                *(dest - 1) == '|' // space must not follow the pipe
+            ) {
+                continue;
+            }
+        } else 
+        if (*src == '|') {
+            if (
+                dest == processed_raw_command || 
+                *(dest - 1) == ' '
+            ) {
+                *(--dest) = *src; // replace previous character with current (pipe) and move to this prevoius character (pretend we haven't moved from it)
+            }
+        }
+        // default case: just copy the character
+        *dest = *src;
+        dest++;
+    }
+
+    size_t processed_length = (size_t)(dest - processed_raw_command);
+    printf("%d\n", processed_length);
+
+    if (processed_raw_command[processed_length - 1] == ' ') {
+        puts("sp");
+        processed_raw_command[--processed_length] = '\0';
+    }
+
+    processed_raw_command[processed_length] = '\0';
+
+    free(raw_command);
+
+    puts(processed_raw_command);
+    printf("%d\n", strlen(processed_raw_command));
+
+    return processed_raw_command;
 }
 // ************************************************************************************
 // <<buildin handlers>>

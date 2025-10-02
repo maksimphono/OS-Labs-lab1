@@ -1,0 +1,27 @@
+// .vscode/launch.json
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Launch GDB for Shell",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/esh_debug", // Path to your compiled executable
+            "args": [], // Array of arguments to pass to your main() function (argv)
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "externalConsole": false, // Set to true if you want the shell to run in a separate terminal window
+            "MIMode": "gdb", // Specifies GDB as the debugger backend
+            "setupCommands": [
+                {
+                    "description": "Enable pretty printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
+            ],
+            // Link the debugging task to the build task created above
+            "preLaunchTask": "C: Compile Shell" 
+        }
+    ]
+}
