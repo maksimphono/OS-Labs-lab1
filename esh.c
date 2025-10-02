@@ -187,7 +187,7 @@ char* read_command_from_terminal() {
     char* processed_raw_command = NULL;
     size_t command_length = 0;
     ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
-    processed_raw_command = (char*)malloc(command_length * sizeof(char));
+    processed_raw_command = (char*)malloc((bytes_read + 1) * sizeof(char));
     const char* pattern = "^(\\s*\\|+)|(\\|+\\s*\\|+)|(\\|+\\s*)$"; // multiple pipes in row or spaces between pipes
 
     //printf("%d", check_regex(raw_command, pattern));
@@ -259,6 +259,10 @@ void handle_buildin_cd(Token_t* tokens, size_t tokens_leng) {
     }
     char* path = tokens[1];
     setenv("PWD", path, 1);
+
+    if (chdir(path) == -1) {
+        print_execution_error();
+    }
 }
 
 void handle_buildin_env(Token_t* tokens,  size_t tokens_leng) {
