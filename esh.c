@@ -233,6 +233,10 @@ void handle_buildin_cd(Token_t* tokens, size_t tokens_leng) {
     }
     char* path = tokens[1];
     setenv("PWD", path, 1);
+
+    if (chdir(path) == -1) {
+        print_execution_error();
+    }
 }
 
 void handle_buildin_env(Token_t* tokens,  size_t tokens_leng) {
