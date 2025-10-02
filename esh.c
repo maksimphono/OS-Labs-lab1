@@ -99,7 +99,7 @@ typedef struct {
   ▀▀▀▀▀▀   ▀▀   ▀▀▀   ▀▀▀▀▀▀      ▀▀      ▀▀▀▀▀▀   ▀▀    ▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀▀▀   ▀▀▀▀▀▀▀▀  ▀▀    ▀▀     ▀▀      ▀▀▀▀▀▀     ▀▀▀▀    ▀▀   ▀▀▀   ▀▀▀▀▀  
 
 */
-Token_t* tokenize(char*, size_t*);
+Token_t* tokenize(char*, size_t*, char separator);
 void cleanup(char* raw_command);
 Handler_fn find_buildin_handler(Token_t cmd);
 /* <<helpers
@@ -150,31 +150,32 @@ void cleanup(char* raw_command){
     free(raw_command);
 }
 
-u_int32_t count_tokens(char* command) {
+u_int32_t count_tokens(char* command, char separator) {
     if (command == NULL) return 0;
     u_int32_t tokens = 0;
 
     for (u_int32_t i = 0; i < strlen(command); i++) {
-        if (command[i] == ' ') tokens++;
+        if (command[i] == separator) tokens++;
     }
 
     return tokens;
 }
 
-Token_t* tokenize(char* command, size_t* tokens_len) {
+Token_t* tokenize(char* command, size_t* tokens_len, const char separator) {
     // returns tokens of the command (all words, separated by space)
-    u_int32_t tokens_length = count_tokens(command) + 1;
+    u_int32_t tokens_length = count_tokens(command, separator) + 1;
     Token_t* tokens = (Token_t*)malloc((tokens_length + 1) * sizeof(Token_t));
+    const char sep[] = {separator, '\0'};
 
-    Token_t token = strtok(command, " ");
+    Token_t token = strtok(command, sep);
     u_int32_t i = 0;
 
     while (token != NULL) {
-        tokens[i] = token;
-        //tokens[i] = (Token_t)malloc(strlen(token) * sizeof(char));
-        //strcpy(tokens[i], token);
+        //tokens[i] = token;
+        tokens[i] = (Token_t)malloc(strlen(token) * sizeof(char));
+        strcpy(tokens[i], token);
 
-        token = strtok(NULL, " ");
+        token = strtok(NULL, sep);
         i++;
     }
 
@@ -383,9 +384,7 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
     //printf("Executing single %s\n", command);
     size_t tokens_length;
     //return execution_result;
-    Token_t* tokens = tokenize(command, &tokens_length);
-
-    
+    Token_t* tokens = tokenize(command, &tokens_length, ' ');
     
     if (is_buildin(tokens[0])) {
         execute_buildin_command(tokens, tokens_length, execution_result);
@@ -393,45 +392,30 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
         execute_custom_command(tokens, tokens_length, execution_result);
         // print_command_not_found();
     }
-    //clean_tokens(tokens, tokens_length);
-    free(tokens);
+    clean_tokens(tokens, tokens_length);
+    //free(tokens);
     //printf(tokens[0]);
 
     return execution_result;
 }
 
-u_int32_t count_entries(char* raw_command, char chr) {
+size_t count_entries(char* raw_command, char chr) {
     u_int32_t res = 0;
     for (char* c = raw_command; (*c) != '\0'; c++) if (*c == chr) res++;
     return res;
 }
 
 CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExecutionResult_t* execution_result){
-    u_int32_t commands_num = count_entries(raw_command, '|') + 1;
-    char** commands = (char**)malloc((commands_num + 1) * sizeof(char*));
+    size_t commands_num = 0;
+    Token_t* commands = tokenize(raw_command, &commands_num, '|');
 
-    char* command = strtok(raw_command, "|");
-    u_int32_t i = 0;
-
-    while (command != NULL) {
-        commands[i] = (char*)malloc(strlen(command) * sizeof(char));
-        strcpy(commands[i], command);
-        //puts(commands[i]);
-
-        command = strtok(NULL, "|");
-        //printf("Scanned command: %s\n", command);
-        i++;
-    }
-
-    commands[commands_num] = NULL;
-    for (i = 0; i < commands_num; i++) {
+    for (int i = 0; i < commands_num; i++) {
         //printf("Copied command: %s\n", commands[i]);
         execute_single_command(commands[i], execution_result);
-        free(commands[i]);
         //puts("Execution complete");
         //printf("Raw after execution: %s\n", raw_command);
     }
-    free(commands);
+    clean_tokens(commands, commands_num);
     // printf("Commands: %s, %s, %s\n", commands[0], commands[1], commands[2]);
     
     //exit(0);
