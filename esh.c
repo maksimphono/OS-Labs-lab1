@@ -170,8 +170,9 @@ Token_t* tokenize(char* command, size_t* tokens_len) {
     u_int32_t i = 0;
 
     while (token != NULL) {
-        tokens[i] = (Token_t)malloc(strlen(token) * sizeof(char));
-        strcpy(tokens[i], token);
+        tokens[i] = token;
+        //tokens[i] = (Token_t)malloc(strlen(token) * sizeof(char));
+        //strcpy(tokens[i], token);
 
         token = strtok(NULL, " ");
         i++;
@@ -182,6 +183,13 @@ Token_t* tokenize(char* command, size_t* tokens_len) {
     tokens[tokens_length] = NULL;
 
     return tokens;
+}
+
+void clean_tokens(Token_t* tokens, size_t tokens_length) {
+    for (size_t i = 0; i < tokens_length; i++) {
+        free(tokens[i]);
+    }
+    free(tokens);
 }
 
 char* read_command_from_terminal() {
@@ -236,7 +244,7 @@ char* read_command_from_terminal() {
 
     free(raw_command);
 
-    printf("Processed command: %s\n", processed_raw_command);
+    //printf("Processed command: %s\n", processed_raw_command);
     //printf("%d\n", strlen(processed_raw_command));
 
     return processed_raw_command;
@@ -372,7 +380,7 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
 
 // TODO: fix issue with unabling to execute commands one after another within a pipe
 CommandExecutionResult_t* execute_single_command(char* command, CommandExecutionResult_t* execution_result) {
-    printf("Executing single %s\n", command);
+    //printf("Executing single %s\n", command);
     size_t tokens_length;
     //return execution_result;
     Token_t* tokens = tokenize(command, &tokens_length);
@@ -385,9 +393,7 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
         execute_custom_command(tokens, tokens_length, execution_result);
         // print_command_not_found();
     }
-    for (int i = 0; i < tokens_length; i++) {
-        free(tokens[i]);
-    }
+    //clean_tokens(tokens, tokens_length);
     free(tokens);
     //printf(tokens[0]);
 
@@ -417,16 +423,17 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
         i++;
     }
 
-
-    for (int j = 0; j < commands_num; j++) {
+    commands[commands_num] = NULL;
+    for (i = 0; i < commands_num; i++) {
         //printf("Copied command: %s\n", commands[i]);
-        execute_single_command(commands[j], execution_result);
+        execute_single_command(commands[i], execution_result);
+        free(commands[i]);
         //puts("Execution complete");
         //printf("Raw after execution: %s\n", raw_command);
     }
-
+    free(commands);
     // printf("Commands: %s, %s, %s\n", commands[0], commands[1], commands[2]);
-    commands[commands_num] = NULL;
+    
     //exit(0);
     return execution_result;
 }
