@@ -82,7 +82,7 @@ typedef struct {
 
 typedef char* Token_t;
 
-typedef void (*Handler_fn)(Token_t*, size_t);
+typedef void (*Handler_fn)(Token_t*, u_int32_t);
 typedef struct {
     const char* cmd;
     Handler_fn handler;
@@ -97,7 +97,7 @@ typedef struct {
   ▀▀▀▀▀▀   ▀▀   ▀▀▀   ▀▀▀▀▀▀      ▀▀      ▀▀▀▀▀▀   ▀▀    ▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀▀▀   ▀▀▀▀▀▀▀▀  ▀▀    ▀▀     ▀▀      ▀▀▀▀▀▀     ▀▀▀▀    ▀▀   ▀▀▀   ▀▀▀▀▀  
 
 */
-Token_t* tokenize(char*, size_t*, char separator);
+Token_t* tokenize(char*, u_int32_t*, char separator);
 void cleanup(char* raw_command);
 Handler_fn find_buildin_handler(Token_t cmd);
 /* <<helpers
@@ -161,7 +161,7 @@ u_int32_t count_tokens(char* command, char separator) {
     return tokens + 1;
 }
 
-Token_t* tokenize(char* command, size_t* tokens_len, const char separator) {
+Token_t* tokenize(char* command, u_int32_t* tokens_len, const char separator) {
     // returns tokens of the command (all words, separated by space)
     u_int32_t tokens_length = count_tokens(command, separator);
     Token_t* tokens = (Token_t*)malloc((tokens_length + 1) * sizeof(Token_t));
@@ -186,8 +186,8 @@ Token_t* tokenize(char* command, size_t* tokens_len, const char separator) {
     return tokens;
 }
 
-void clean_tokens(Token_t* tokens, size_t tokens_length) {
-    for (size_t i = 0; i < tokens_length; i++) {
+void clean_tokens(Token_t* tokens, u_int32_t tokens_length) {
+    for (u_int32_t i = 0; i < tokens_length; i++) {
         free(tokens[i]);
     }
     free(tokens);
@@ -261,7 +261,7 @@ bool is_buildin(char* cmd){
     return find_buildin_handler(cmd) != NULL;
 }
 
-void handle_buildin_cd(Token_t* tokens, size_t tokens_leng) {
+void handle_buildin_cd(Token_t* tokens, u_int32_t tokens_leng) {
     if (tokens_leng != 2) {
         print_invalid_syntax();
         return;
@@ -274,14 +274,14 @@ void handle_buildin_cd(Token_t* tokens, size_t tokens_leng) {
     }
 }
 
-void handle_buildin_env(Token_t* tokens,  size_t tokens_leng) {
+void handle_buildin_env(Token_t* tokens,  u_int32_t tokens_leng) {
     printf("Do env\n");
     for (char** env_var = __environ; *env_var != NULL; env_var++) {
         puts(*env_var);
     }
 }
 
-void handle_buildin_export(Token_t* tokens, size_t tokens_leng) {
+void handle_buildin_export(Token_t* tokens, u_int32_t tokens_leng) {
     printf("Do export\n");
     if (tokens_leng < 2) {
         print_invalid_syntax();
@@ -301,7 +301,7 @@ void handle_buildin_export(Token_t* tokens, size_t tokens_leng) {
     }
 }
 
-void handle_buildin_exit(Token_t* tokens, size_t tokens_leng) {
+void handle_buildin_exit(Token_t* tokens, u_int32_t tokens_leng) {
     global_state.EXIT_GRACEFULLY = true;
 }
 
@@ -336,7 +336,7 @@ Handler_fn find_buildin_handler(Token_t cmd){
  ▀▀▀▀▀▀▀▀  ▀▀▀  ▀▀▀  ▀▀▀▀▀▀▀▀     ▀▀▀▀     ▀▀▀▀       ▀▀       ▀▀▀▀    ▀▀    ▀▀▀  ▀▀▀▀▀   
 */
 
-void execute_buildin_command(Token_t* tokens, size_t tokens_length, CommandExecutionResult_t* execution_result) {
+void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result) {
     Handler_fn handler = find_buildin_handler(tokens[0]);
 
     if (handler == NULL) {
@@ -346,7 +346,7 @@ void execute_buildin_command(Token_t* tokens, size_t tokens_length, CommandExecu
     handler(tokens, tokens_length);
 }
 
-void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last, bool is_single){
+void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last, bool is_single){
     int pipefd[2];
 
     if (is_single) {
@@ -445,7 +445,7 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
 }
 
 size_t count_entries(char* raw_command, char chr) {
-    u_int32_t res = 0;
+    size_t res = 0;
     for (char* c = raw_command; (*c) != '\0'; c++) if (*c == chr) res++;
     return res;
 }
@@ -487,7 +487,7 @@ void wait_child_finish(int pid) {
 */
 
 CommandExecutionResult_t* execute_single_command(char* command, CommandExecutionResult_t* execution_result) {
-    size_t tokens_length;
+    u_int32_t tokens_length;
     Token_t* tokens = tokenize(command, &tokens_length, ' ');
 
     if (is_buildin(tokens[0])) {
@@ -520,10 +520,10 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
 */
 
 CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExecutionResult_t* result) {
-    size_t num_cmds;
+    u_int32_t num_cmds;
     Token_t* commands = tokenize(raw_command, &num_cmds, '|');
 
-    size_t i;
+    u_int32_t i;
     // prev_pipe_read_fd holds the file descriptor for the read end of the pipe 
     // that the current command (i) should read its input from.
     // It is initialized to STDIN_FILENO (0) for the first command.
@@ -540,7 +540,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
 
     for (i = 0; i < num_cmds; i++) {
         //execute_single_command(commands[i], result, &pids[i], &prev_pipe_read_fd, (i < num_cmds - 1));   
-        size_t tokens_length;
+        u_int32_t tokens_length;
         Token_t* tokens = tokenize(commands[i], &tokens_length, ' ');
 
         execute_custom_command(
