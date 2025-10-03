@@ -61,10 +61,8 @@ void print_blocked_syscall(char* syscall_name, int count, ...) {
 #define DEFAULT_ENV_LANG "en_US.UTF-8"
 #define DEFAULT_ENV_VERSION VERSION
 
-#define EXIT_GRACEFULLY_FLAG_MASK 0xf0
-
-#define EXIT_GRACEFULLY(state) ((state.flags & EXIT_GRACEFULLY_FLAG_MASK))
-#define SET_EXIT_GRACEFULLY(state) (state.flags = (state.flags & EXIT_GRACEFULLY_FLAG_MASK))
+#define IS_SINGLE_COMMAND true
+#define IS_NOT_SINGLE_COMMAND false
 struct {
     char* current_path;
     bool EXIT_GRACEFULLY;
@@ -472,7 +470,11 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
         int pid;
         int prev_pipe_read_fd = STDIN_FILENO;
 
-        execute_custom_command(tokens, tokens_length, execution_result, &pid, &prev_pipe_read_fd, true, true);
+        execute_custom_command(
+            tokens, tokens_length, execution_result, 
+            &pid, &prev_pipe_read_fd, 
+            true, IS_SINGLE_COMMAND
+        );
 
         int status;
         if (waitpid(pid, &status, 0) == -1 && errno != ECHILD) {
@@ -492,7 +494,7 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
                 else
                     print_execution_error();
 
-            } else puts("Child exited correctly");
+            }
         }
         // NOTE: don't know if this check is really necessary 
         else if (WIFSIGNALED(status)) {
@@ -500,8 +502,6 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
             printf("Child (PID %d) terminated by signal %d.\n", pid, WTERMSIG(status));
             print_execution_error();
         }
-
-        //clean_tokens(tokens, tokens_length);
     }
     clean_tokens(tokens, tokens_length);
 
@@ -542,7 +542,11 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
         size_t tokens_length;
         Token_t* tokens = tokenize(commands[i], &tokens_length, ' ');
 
-        execute_custom_command(tokens, tokens_length, result, &pids[i], &prev_pipe_read_fd, (i < num_cmds - 1), false);
+        execute_custom_command(
+            tokens, tokens_length, result, 
+            &pids[i], &prev_pipe_read_fd, 
+            (i < num_cmds - 1), IS_NOT_SINGLE_COMMAND
+        );
         clean_tokens(tokens, tokens_length);
     }
 
@@ -553,7 +557,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
     
     // 5. Wait for all children to finish
 
-    for (int j = 0; j < i; j++) {
+    for (u_int32_t j = 0; j < num_cmds; j++) {
         int status;
         if (waitpid(pids[j], &status, 0) == -1 && errno != ECHILD) {
             perror("waitpid error");
