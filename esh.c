@@ -398,9 +398,10 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
             close(pipefd[1]); // Close write end (copied to FD 1)
             close(pipefd[0]); // Close read end (not needed by writer)
         }
-        
-        // C. Execute the command
-        if (execvp(tokens[0], tokens) == -1) {
+
+        if (is_buildin(tokens[0])) {
+            _exit(0); // don't do anything, exit immediately
+        } else if (execvp(tokens[0], tokens) == -1) { // C. Execute the command
             perror("execvp failed");
             /*
             When execvp() fails I must check if it was due to non-existing command,
@@ -493,7 +494,12 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
     pid_t pids[num_cmds]; // To store all child PIDs for later waiting
 
     for (i = 0; i < num_cmds; i++) {
-        execute_single_command(commands[i], result, &pids[i], &prev_pipe_read_fd, (i < num_cmds - 1));   
+        //execute_single_command(commands[i], result, &pids[i], &prev_pipe_read_fd, (i < num_cmds - 1));   
+        size_t tokens_length;
+        Token_t* tokens = tokenize(commands[i], &tokens_length, ' ');
+
+        execute_custom_command(tokens, tokens_length, result, &pids[i], &prev_pipe_read_fd, (i < num_cmds - 1));
+        clean_tokens(tokens, tokens_length);
     }
 
     // 4. FINAL PARENT CLEANUP: Close the last pipe read end
