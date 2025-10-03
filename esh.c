@@ -188,7 +188,8 @@ Token_t* tokenize(char* command, u_int32_t* tokens_len, const char separator) {
 
 void clean_tokens(Token_t* tokens, u_int32_t tokens_length) {
     for (u_int32_t i = 0; i < tokens_length; i++) {
-        free(tokens[i]);
+        if (tokens[i] != NULL)
+            free(tokens[i]);
     }
     free(tokens);
 }
@@ -347,9 +348,14 @@ void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandEx
     handler(tokens, tokens_length);
 }
 
-Token_t* find_stdout_redirect_targets(Token_t* tokens, u_int32_t tokens_length, u_int32_t* targets_num) {
+void remove_nth_token(Token_t* tokens, u_int32_t tokens_length, u_int32_t n) {
+    memcpy(tokens + n, tokens + n + 1, (tokens_length - n - 1) * sizeof(Token_t));
+    tokens[tokens_length - 1] = NULL;
+}
+
+int* find_stdout_redirect_targets(Token_t* tokens, u_int32_t tokens_length, u_int32_t* targets_num) {
     u_int32_t* ids = (u_int32_t*)malloc(tokens_length * sizeof(int));
-    Token_t* targets = NULL;
+    int* fds;
     u_int32_t j = 0;
 
     for (u_int32_t i = 1; i < tokens_length; i++) { // assuming first token is the command
@@ -360,17 +366,45 @@ Token_t* find_stdout_redirect_targets(Token_t* tokens, u_int32_t tokens_length, 
 
     *targets_num = j;
 
-    targets = (Token_t*)malloc(*targets_num * sizeof(Token_t));
+    fds = (int*)malloc(*targets_num * sizeof(int));
+
+    /* Idea:
+    For every token: open file descriptor by the name, specified in token, 
+    then remove this token from the list of tokens by moving
+    everyting one place to the left (since we don't want this argument to appear during program execution)
+    */
 
     for (u_int32_t i = 0; i < *targets_num; i++){
         Token_t current_target = tokens[ids[i]];
-        targets[i] = (Token_t)malloc(strlen(current_target) * sizeof(char));
-        strcpy(targets[i], current_target + 1);
+        //printf("Target: %s\n", current_target + 1);
+        fds[i] = open(current_target + 1, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        //remove_nth_token(tokens, ids[i]);
+        //printf("Removing %d-th token, len = %d\n", ids[i], tokens_length);
+        
+        int j;
+        for (j = ids[i]; tokens[j + 1] != NULL; j++) {
+            printf("%s <- %s\n", tokens[j], tokens[j + 1]);
+            memcpy(tokens + j, tokens + j + 1, sizeof(Token_t));
+        }
+        
+        //free(tokens[tokens_length - i - 1]);
+        //tokens[tokens_length - i - 1] = NULL;
+        //memset(tokens + j, tokens + j + 1, sizeof(Token_t));
+        //printf("Length now: %d\n", tokens_length - i - 1);
+        //memcpy(tokens + ids[i], tokens + ids[i] + 1, (tokens_length - ids[i] - 1) * sizeof(Token_t));
+        //targets[i] = (Token_t)malloc(strlen(current_target) * sizeof(char));
+        //strcpy(targets[i], current_target + 1);
+    }
+    //tokens[tokens_length - 1] = NULL;
+    //tokens[tokens_length - 2] = NULL;
+
+    for (int k = tokens_length - *targets_num; k < tokens_length; k++) {
+        tokens[k] = NULL;
     }
 
     free(ids);
 
-    return targets;
+    return fds;
 }
 
 void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last, bool is_single){
@@ -431,9 +465,18 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         }
 
         u_int32_t stdout_targets_num;
-        Token_t* stdout_targets = find_stdout_redirect_targets(tokens, tokens_length, &stdout_targets_num);
+        int* stdout_targets = find_stdout_redirect_targets(tokens, tokens_length, &stdout_targets_num);
+        if (dup2(stdout_targets[stdout_targets_num - 1], STDOUT_FILENO) == -1) {
+            perror("dup2 failed for last stdout_targets");
+            print_execution_error();
+            exit(1);
+        }
+        //puts("End find_stdout_redirect_targets");
+        for (u_int32_t i = 0; i < stdout_targets_num; i++) {
+            close(stdout_targets[i]);
+        }
 
-        exit(0);
+        //exit(0);
 
         if (is_buildin(tokens[0])) {
             _exit(0); // don't do anything, exit immediately
