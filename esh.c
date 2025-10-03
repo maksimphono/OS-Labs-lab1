@@ -402,12 +402,18 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
         // C. Execute the command
         if (execvp(tokens[0], tokens) == -1) {
             perror("execvp failed");
+            /*
+            When execvp() fails I must check if it was due to non-existing command,
+            if it was -> I'm exiting with 127 (command not found), 
+            otherwise just exiting with general error
+            Then let the PARENT handle the error, depending on the exit code
+            */
 
             if (errno == ENOENT) {
-                //print_command_not_found();
+                // desired command wasn't found
                 _exit(127);
             } else {
-                //print_execution_error();
+                // general error
                 _exit(1);
             }
         }
@@ -487,12 +493,8 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
     pid_t pids[num_cmds]; // To store all child PIDs for later waiting
 
     for (i = 0; i < num_cmds; i++) {
-
-        execute_single_command(commands[i], result, &pids[i], &prev_pipe_read_fd, (i < num_cmds - 1));
-
-        // 1. Create the pipe if this is NOT the last command
-        
-    } // End of for loop
+        execute_single_command(commands[i], result, &pids[i], &prev_pipe_read_fd, (i < num_cmds - 1));   
+    }
 
     // 4. FINAL PARENT CLEANUP: Close the last pipe read end
     if (prev_pipe_read_fd != STDIN_FILENO) {
@@ -511,26 +513,24 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
         if (WIFEXITED(status[j])) {
             // 2. Extract the actual exit code (0-255)
             int exit_code = WEXITSTATUS(status[j]);
-            
-            //printf("Child (PID %d) finished.\n", pids[j]);
-            //printf("  -> WIFEXITED: Yes\n");
-            
+
             if (exit_code != 0) {
-                printf("  -> Command exited with Code: %d\n", exit_code);
+                printf("  -> Child %d exited with Code: %d\n", pids[j], exit_code);
+
                 if (exit_code == 127)
                     print_command_not_found();
                 else
                     print_execution_error();
+
             }
         }
-        /* NOTE: don't know if this check is really necessary 
+        // NOTE: don't know if this check is really necessary 
         else if (WIFSIGNALED(status[j])) {
             // The process was terminated by a signal (e.g., kill, Ctrl+C)
+            printf("Child (PID %d) terminated by signal %d.\n", pids[j], WTERMSIG(status[j]));
             print_execution_error();
-            //printf("Child (PID %d) terminated by signal %d.\n", pids[j], WTERMSIG(status));
-            //printf("  -> WIFEXITED: No\n");
         }
-        */
+        
     }
 
     clean_tokens(commands, num_cmds);
@@ -554,7 +554,7 @@ int main(int arg_n, char** arg_vc) {
     while(1) {
         print_prompt();
 
-        printf("My PID: %d\n", getpid());
+        //printf("My PID: %d\n", getpid());
         
         raw_command = read_command_from_terminal();
 
