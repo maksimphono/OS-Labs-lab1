@@ -502,17 +502,17 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
     }
     
     // 5. Wait for all children to finish
-    int status[num_cmds];
 
     for (int j = 0; j < i; j++) {
-        if (waitpid(pids[j], &status[j], 0) == -1 && errno != ECHILD) {
+        int status;
+        if (waitpid(pids[j], &status, 0) == -1 && errno != ECHILD) {
             perror("waitpid error");
             print_execution_error();
         }
 
-        if (WIFEXITED(status[j])) {
+        if (WIFEXITED(status)) {
             // 2. Extract the actual exit code (0-255)
-            int exit_code = WEXITSTATUS(status[j]);
+            int exit_code = WEXITSTATUS(status);
 
             if (exit_code != 0) {
                 printf("  -> Child %d exited with Code: %d\n", pids[j], exit_code);
@@ -525,12 +525,11 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
             }
         }
         // NOTE: don't know if this check is really necessary 
-        else if (WIFSIGNALED(status[j])) {
+        else if (WIFSIGNALED(status)) {
             // The process was terminated by a signal (e.g., kill, Ctrl+C)
-            printf("Child (PID %d) terminated by signal %d.\n", pids[j], WTERMSIG(status[j]));
+            printf("Child (PID %d) terminated by signal %d.\n", pids[j], WTERMSIG(status));
             print_execution_error();
         }
-        
     }
 
     clean_tokens(commands, num_cmds);
