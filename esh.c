@@ -348,10 +348,15 @@ void execute_buildin_command(Token_t* tokens, size_t tokens_length, CommandExecu
     handler(tokens, tokens_length);
 }
 
-void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last){
+void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last, bool is_single){
     int pipefd[2];
 
-    if (is_last) {
+    if (is_single) {
+        pipefd[0] = STDIN_FILENO;
+        pipefd[1] = STDOUT_FILENO;
+    }
+
+    if (!is_single && is_last) {
         if (pipe(pipefd) == -1) {
             perror("pipe creation failed");
             print_execution_error();
@@ -387,7 +392,7 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
         
         // B. OUTPUT REDIRECTION (for all commands except the last)
         // If the output needs to go to a pipe
-        if (is_last) {
+        if (!is_single && is_last) {
             // Redirect stdout (FD 1) to the write end of the current pipe
             if (dup2(pipefd[1], STDOUT_FILENO) == -1) {
                 perror("dup2 failed for stdout");
@@ -430,7 +435,7 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
         }
         
         // B. If a new pipe was created, manage its FDs for the next iteration
-        if (is_last) {
+        if (!is_single && is_last) {
             // Parent MUST close the write end of the new pipe immediately.
             // This prevents the child (writer) from hanging the next command (reader).
             close(pipefd[1]); 
@@ -457,14 +462,45 @@ size_t count_entries(char* raw_command, char chr) {
   ▀▀▀▀▀     ▀▀▀▀▀▀   ▀▀   ▀▀▀     ▀▀▀▀   ▀▀▀▀▀▀▀▀  ▀▀▀▀▀▀▀▀               ▀▀▀▀   ▀▀    ▀▀  ▀▀▀▀▀  
 */
 
-CommandExecutionResult_t* execute_single_command(char* command, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last) {
+CommandExecutionResult_t* execute_single_command(char* command, CommandExecutionResult_t* execution_result) {
     size_t tokens_length;
     Token_t* tokens = tokenize(command, &tokens_length, ' ');
 
     if (is_buildin(tokens[0])) {
         execute_buildin_command(tokens, tokens_length, execution_result);
     } else {
-        execute_custom_command(tokens, tokens_length, execution_result, pid, prev_pipe_read_fd, is_last);
+        int pid;
+        int prev_pipe_read_fd = STDIN_FILENO;
+
+        execute_custom_command(tokens, tokens_length, execution_result, &pid, &prev_pipe_read_fd, true, true);
+
+        int status;
+        if (waitpid(pid, &status, 0) == -1 && errno != ECHILD) {
+            perror("waitpid error");
+            print_execution_error();
+        }
+
+        if (WIFEXITED(status)) {
+            // 2. Extract the actual exit code (0-255)
+            int exit_code = WEXITSTATUS(status);
+
+            if (exit_code != 0) {
+                printf("  -> Child %d exited with Code: %d\n", pid, exit_code);
+
+                if (exit_code == 127)
+                    print_command_not_found();
+                else
+                    print_execution_error();
+
+            } else puts("Child exited correctly");
+        }
+        // NOTE: don't know if this check is really necessary 
+        else if (WIFSIGNALED(status)) {
+            // The process was terminated by a signal (e.g., kill, Ctrl+C)
+            printf("Child (PID %d) terminated by signal %d.\n", pid, WTERMSIG(status));
+            print_execution_error();
+        }
+
         //clean_tokens(tokens, tokens_length);
     }
     clean_tokens(tokens, tokens_length);
@@ -485,12 +521,20 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
 CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExecutionResult_t* result) {
     size_t num_cmds;
     Token_t* commands = tokenize(raw_command, &num_cmds, '|');
-    
+
     size_t i;
     // prev_pipe_read_fd holds the file descriptor for the read end of the pipe 
     // that the current command (i) should read its input from.
     // It is initialized to STDIN_FILENO (0) for the first command.
     int prev_pipe_read_fd = STDIN_FILENO;
+    
+    if (num_cmds == 1) {
+        // it's a single command
+        execute_single_command(raw_command, result);
+        clean_tokens(commands, num_cmds);
+        return result;
+    }
+    // it's a pipeline of commands
     pid_t pids[num_cmds]; // To store all child PIDs for later waiting
 
     for (i = 0; i < num_cmds; i++) {
@@ -498,7 +542,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
         size_t tokens_length;
         Token_t* tokens = tokenize(commands[i], &tokens_length, ' ');
 
-        execute_custom_command(tokens, tokens_length, result, &pids[i], &prev_pipe_read_fd, (i < num_cmds - 1));
+        execute_custom_command(tokens, tokens_length, result, &pids[i], &prev_pipe_read_fd, (i < num_cmds - 1), false);
         clean_tokens(tokens, tokens_length);
     }
 
@@ -564,6 +608,7 @@ int main(int arg_n, char** arg_vc) {
         raw_command = read_command_from_terminal();
 
         if (raw_command != NULL){
+            //execute_single_command(raw_command, &result);
             execute_commands_worflow(raw_command, &result);
         }
 
