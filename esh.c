@@ -308,8 +308,8 @@ void handle_buildin_exit(Token_t* tokens, size_t tokens_leng) {
 Cmd_Handler_map_entry_t cmd_handler_map[] = {
     {"cd", handle_buildin_cd},
     {"export", handle_buildin_export},
-    {"exit", handle_buildin_exit},
-    {"env", handle_buildin_env}
+    {"exit", handle_buildin_exit}
+    //{"env", handle_buildin_env}
 };
 
 const size_t cmd_handler_map_size = sizeof(cmd_handler_map) / sizeof(Cmd_Handler_map_entry_t);
@@ -346,84 +346,78 @@ void execute_buildin_command(Token_t* tokens, size_t tokens_length, CommandExecu
     handler(tokens, tokens_length);
 }
 
-void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecutionResult_t* execution_result){
-    pid_t pid;
-    int pipe_fd[2];
+void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last){
+    int pipefd[2];
 
-    if (pipe(pipe_fd) == -1) {
-        perror("Pipe failed");
-        close(pipe_fd[0]);
-        close(pipe_fd[1]);
-        print_execution_error();
-        return;
+    if (is_last) {
+        if (pipe(pipefd) == -1) {
+            perror("pipe creation failed");
+            // Attempt to clean up and continue waiting for launched children
+            exit(1);
+        }
     }
 
+        // 2. Fork the current command
+    *pid = fork();
 
-    pid = fork();
+    if (*pid == -1) {
+        perror("fork failed");
+        // Clean up resources and exit loop
+        exit(1);
+    }
 
-    if (pid == -1) {
-        print_execution_error();
-    } else if (pid == 0) {
-        // CHILD process
-        //close(pipe_fd[1]);
-
-        printf("Child %s\n", tokens[0]);
-        if (strcmp(tokens[0], "ls") == 0){
-            close(pipe_fd[0]);
-
-            // Redirect standard output (FD 1) to the pipe's write end.
-            // After this, any output to stdout goes into the pipe.
-            if (dup2(pipe_fd[1], STDOUT_FILENO) == -1) {
-                perror("dup2 failed for writer stdout");
+    if (*pid == 0) {
+        // --- CHILD PROCESS ---
+        // A. INPUT REDIRECTION (for all commands except the first)
+        // If the input is supposed to come from a pipe (not STDIN_FILENO)
+        if (*prev_pipe_read_fd != STDIN_FILENO) {
+            // Redirect stdin (FD 0) to the read end of the previous pipe
+            if (dup2(*prev_pipe_read_fd, STDIN_FILENO) == -1) {
+                perror("dup2 failed for stdin");
                 _exit(1);
             }
-
-            // Close the old write end, as FD 1 is now pointing to the pipe.
-            close(pipe_fd[1]);
-
-        } else {
-            close(pipe_fd[1]);
-
-        // Redirect standard input (FD 0) to the pipe's read end.
-        // After this, cmdB reads its input from the pipe.
-            if (dup2(pipe_fd[0], STDIN_FILENO) == -1) {
-                perror("dup2 failed for reader stdin");
-                _exit(1);
-            }
-
-        // Close the old read end, as FD 0 is now pointing to the pipe.
-            close(pipe_fd[0]);
+            // Child closes its inherited copy of the previous pipe's read end
+            close(*prev_pipe_read_fd); 
         }
-        //printf("Pipe_fd[1]: %d\n", pipe_fd[1]);
-        //fflush(stdout);
-
-        // 3. Close the old write end (dup2 made a copy, so this is clean up)
-        //close(pipe_fd[1]);
-
-        execvp(tokens[0], tokens);
-
-        if (errno == ENOENT){
-            print_command_not_found();
+        
+        // B. OUTPUT REDIRECTION (for all commands except the last)
+        // If the output needs to go to a pipe
+        if (is_last) {
+            // Redirect stdout (FD 1) to the write end of the current pipe
+            if (dup2(pipefd[1], STDOUT_FILENO) == -1) {
+                perror("dup2 failed for stdout");
+                _exit(1);
+            }
+            // Child closes its inherited copies of the current pipe's FDs
+            close(pipefd[1]); // Close write end (copied to FD 1)
+            close(pipefd[0]); // Close read end (not needed by writer)
+        }
+        
+        // C. Execute the command
+        if (execvp(tokens[0], tokens) == -1) {
+            perror("execvp failed");
+            _exit(127); 
         }
     } else {
-        // PARENT process
-        close(pipe_fd[0]);
-        close(pipe_fd[1]);
-
-        int status;
-
+        // --- PARENT PROCESS ---
         
-        if (waitpid(pid, &status, 0) == -1) {
-            print_execution_error();
-        } else if (WIFEXITED(status)) {
-            int exit_code = WEXITSTATUS(status);
-
-            if (exit_code != 0) {
-                puts("Err");
-                print_execution_error();
-            }
+        // 3. PARENT CLEANUP and FD Management
+        
+        // A. Close the read end of the previous pipe (it's not needed anymore 
+        // since the child now owns the necessary FD 0 copy).
+        if (*prev_pipe_read_fd != STDIN_FILENO) {
+            close(*prev_pipe_read_fd);
         }
-        //close(pipe_fd[1]);
+        
+        // B. If a new pipe was created, manage its FDs for the next iteration
+        if (is_last) {
+            // Parent MUST close the write end of the new pipe immediately.
+            // This prevents the child (writer) from hanging the next command (reader).
+            close(pipefd[1]); 
+            
+            // Store the read end for the next iteration's input
+            *prev_pipe_read_fd = pipefd[0]; 
+        }
     }
 }
 
@@ -445,89 +439,25 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
     return execution_result;
 }
 */
-CommandExecutionResult_t* execute_single_command(char* command, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last, bool is_first) {
+
+/*
+   ▄▄▄▄     ▄▄▄▄▄▄   ▄▄▄   ▄▄     ▄▄▄▄   ▄▄        ▄▄▄▄▄▄▄▄               ▄▄▄▄   ▄▄▄  ▄▄▄  ▄▄▄▄▄    
+ ▄█▀▀▀▀█    ▀▀██▀▀   ███   ██   ██▀▀▀▀█  ██        ██▀▀▀▀▀▀             ██▀▀▀▀█  ███  ███  ██▀▀▀██  
+ ██▄          ██     ██▀█  ██  ██        ██        ██                  ██▀       ████████  ██    ██ 
+  ▀████▄      ██     ██ ██ ██  ██  ▄▄▄▄  ██        ███████             ██        ██ ██ ██  ██    ██ 
+      ▀██     ██     ██  █▄██  ██  ▀▀██  ██        ██                  ██▄       ██ ▀▀ ██  ██    ██ 
+ █▄▄▄▄▄█▀   ▄▄██▄▄   ██   ███   ██▄▄▄██  ██▄▄▄▄▄▄  ██▄▄▄▄▄▄             ██▄▄▄▄█  ██    ██  ██▄▄▄██  
+  ▀▀▀▀▀     ▀▀▀▀▀▀   ▀▀   ▀▀▀     ▀▀▀▀   ▀▀▀▀▀▀▀▀  ▀▀▀▀▀▀▀▀               ▀▀▀▀   ▀▀    ▀▀  ▀▀▀▀▀  
+*/
+
+CommandExecutionResult_t* execute_single_command(char* command, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last) {
     size_t tokens_length;
     Token_t* tokens = tokenize(command, &tokens_length, ' ');
 
     if (is_buildin(tokens[0])) {
         execute_buildin_command(tokens, tokens_length, execution_result);
     } else {
-        //execute_custom_command(tokens, tokens_length, execution_result);
-        int pipefd[2];
-
-        if (is_last) {
-            if (pipe(pipefd) == -1) {
-                perror("pipe creation failed");
-                // Attempt to clean up and continue waiting for launched children
-                exit(1);
-            }
-        }
-
-        // 2. Fork the current command
-        *pid = fork();
-
-        if (*pid == -1) {
-            perror("fork failed");
-            // Clean up resources and exit loop
-            exit(1);
-        }
-
-        if (*pid == 0) {
-            // --- CHILD PROCESS ---
-
-            // A. INPUT REDIRECTION (for all commands except the first)
-            // If the input is supposed to come from a pipe (not STDIN_FILENO)
-            puts("Child");
-            if (*prev_pipe_read_fd != STDIN_FILENO) {
-                // Redirect stdin (FD 0) to the read end of the previous pipe
-                if (dup2(*prev_pipe_read_fd, STDIN_FILENO) == -1) {
-                    perror("dup2 failed for stdin");
-                    _exit(1);
-                }
-                // Child closes its inherited copy of the previous pipe's read end
-                close(*prev_pipe_read_fd); 
-            }
-            
-            // B. OUTPUT REDIRECTION (for all commands except the last)
-            // If the output needs to go to a pipe
-            if (is_last) {
-                // Redirect stdout (FD 1) to the write end of the current pipe
-                if (dup2(pipefd[1], STDOUT_FILENO) == -1) {
-                    perror("dup2 failed for stdout");
-                    _exit(1);
-                }
-                // Child closes its inherited copies of the current pipe's FDs
-                close(pipefd[1]); // Close write end (copied to FD 1)
-                close(pipefd[0]); // Close read end (not needed by writer)
-            }
-            
-            // C. Execute the command
-            if (execvp(tokens[0], tokens) == -1) {
-                perror("execvp failed");
-                _exit(127); 
-            }
-
-        } else {
-            // --- PARENT PROCESS ---
-            
-            // 3. PARENT CLEANUP and FD Management
-            
-            // A. Close the read end of the previous pipe (it's not needed anymore 
-            // since the child now owns the necessary FD 0 copy).
-            if (*prev_pipe_read_fd != STDIN_FILENO) {
-                close(*prev_pipe_read_fd);
-            }
-            
-            // B. If a new pipe was created, manage its FDs for the next iteration
-            if (is_last) {
-                // Parent MUST close the write end of the new pipe immediately.
-                // This prevents the child (writer) from hanging the next command (reader).
-                close(pipefd[1]); 
-                
-                // Store the read end for the next iteration's input
-                *prev_pipe_read_fd = pipefd[0]; 
-            }
-        }
+        execute_custom_command(tokens, tokens_length, execution_result, pid, prev_pipe_read_fd, is_last);
         //clean_tokens(tokens, tokens_length);
     }
     clean_tokens(tokens, tokens_length);
@@ -545,7 +475,7 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
  ▀▀          ▀▀▀▀    ▀▀▀▀▀▀▀▀  ▀▀▀▀▀▀▀▀         ▀▀         ▀▀▀▀▀▀   ▀▀        ▀▀▀▀▀▀▀▀   ▀▀▀▀▀▀   ▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀
 */
 
-CommandExecutionResult_t* execute_full_pipeline(char* raw_command, CommandExecutionResult_t* result) {
+CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExecutionResult_t* result) {
     size_t num_cmds = 0;
     Token_t* commands = tokenize(raw_command, &num_cmds, '|');
     
@@ -558,7 +488,7 @@ CommandExecutionResult_t* execute_full_pipeline(char* raw_command, CommandExecut
 
     for (i = 0; i < num_cmds; i++) {
 
-        execute_single_command(commands[i], result, &pids[i], &prev_pipe_read_fd, (i < num_cmds - 1), (prev_pipe_read_fd != STDIN_FILENO));
+        execute_single_command(commands[i], result, &pids[i], &prev_pipe_read_fd, (i < num_cmds - 1));
 
         // 1. Create the pipe if this is NOT the last command
         
@@ -604,9 +534,7 @@ int main(int arg_n, char** arg_vc) {
         raw_command = read_command_from_terminal();
 
         if (raw_command != NULL){
-            execute_full_pipeline(raw_command, &result);
-            //execute_single_command(raw_command, &result);
-            //execute_commands_worflow(raw_command, &result);
+            execute_commands_worflow(raw_command, &result);
         }
 
         if (result.global_error) {
