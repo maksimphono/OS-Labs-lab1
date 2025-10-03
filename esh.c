@@ -245,9 +245,6 @@ char* read_command_from_terminal() {
 
     free(raw_command);
 
-    puts(processed_raw_command);
-    exit(0);
-
     return processed_raw_command;
 }
 
@@ -350,6 +347,32 @@ void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandEx
     handler(tokens, tokens_length);
 }
 
+Token_t* find_stdout_redirect_targets(Token_t* tokens, u_int32_t tokens_length, u_int32_t* targets_num) {
+    u_int32_t* ids = (u_int32_t*)malloc(tokens_length * sizeof(int));
+    Token_t* targets = NULL;
+    u_int32_t j = 0;
+
+    for (u_int32_t i = 1; i < tokens_length; i++) { // assuming first token is the command
+        if (tokens[i][0] == '>') {
+            ids[j++] = i;
+        }
+    }
+
+    *targets_num = j;
+
+    targets = (Token_t*)malloc(*targets_num * sizeof(Token_t));
+
+    for (u_int32_t i = 0; i < *targets_num; i++){
+        Token_t current_target = tokens[ids[i]];
+        targets[i] = (Token_t)malloc(strlen(current_target) * sizeof(char));
+        strcpy(targets[i], current_target + 1);
+    }
+
+    free(ids);
+
+    return targets;
+}
+
 void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last, bool is_single){
     int pipefd[2];
 
@@ -381,6 +404,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         // --- CHILD PROCESS ---
         // A. INPUT REDIRECTION (for all commands except the first)
         // If the input is supposed to come from a pipe (not STDIN_FILENO)
+        printf("Child %s\n", tokens[0]);
         if (*prev_pipe_read_fd != STDIN_FILENO) {
             // Redirect stdin (FD 0) to the read end of the previous pipe
             if (dup2(*prev_pipe_read_fd, STDIN_FILENO) == -1) {
@@ -405,6 +429,11 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
             close(pipefd[1]); // Close write end (copied to FD 1)
             close(pipefd[0]); // Close read end (not needed by writer)
         }
+
+        u_int32_t stdout_targets_num;
+        Token_t* stdout_targets = find_stdout_redirect_targets(tokens, tokens_length, &stdout_targets_num);
+
+        exit(0);
 
         if (is_buildin(tokens[0])) {
             _exit(0); // don't do anything, exit immediately
