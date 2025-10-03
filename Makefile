@@ -12,6 +12,11 @@
 esh: esh.c
 	gcc esh.c -o esh
 
+mem:
+	/usr/bin/gcc -Wall -Wextra -g esh.c -o esh_mem
+	valgrind --leak-check=full --show-leak-kinds=all ./esh_mem
+	rm esh_mem
+
 clean:
 	rm -f *.o esh
 

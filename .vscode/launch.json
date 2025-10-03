@@ -23,5 +23,18 @@
             // Link the debugging task to the build task created above
             "preLaunchTask": "C: Compile Shell" 
         }
+    ],
+    "setupCommands": [
+        {
+            "description": "Enable pretty printing for gdb",
+            "text": "-enable-pretty-printing",
+            "ignoreFailures": true
+        },
+        {
+            // CRITICAL COMMAND: Tells GDB to switch debugging focus to the child.
+            "description": "Follow child process after fork",
+            "text": "set follow-fork-mode child", 
+            "ignoreFailures": false
+        }
     ]
 }

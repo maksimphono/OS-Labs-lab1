@@ -352,6 +352,7 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
     if (is_last) {
         if (pipe(pipefd) == -1) {
             perror("pipe creation failed");
+            print_execution_error();
             // Attempt to clean up and continue waiting for launched children
             exit(1);
         }
@@ -362,6 +363,7 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
 
     if (*pid == -1) {
         perror("fork failed");
+        print_execution_error();
         // Clean up resources and exit loop
         exit(1);
     }
@@ -374,6 +376,7 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
             // Redirect stdin (FD 0) to the read end of the previous pipe
             if (dup2(*prev_pipe_read_fd, STDIN_FILENO) == -1) {
                 perror("dup2 failed for stdin");
+                print_execution_error();
                 _exit(1);
             }
             // Child closes its inherited copy of the previous pipe's read end
@@ -386,6 +389,7 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
             // Redirect stdout (FD 1) to the write end of the current pipe
             if (dup2(pipefd[1], STDOUT_FILENO) == -1) {
                 perror("dup2 failed for stdout");
+                print_execution_error();
                 _exit(1);
             }
             // Child closes its inherited copies of the current pipe's FDs
@@ -396,6 +400,7 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
         // C. Execute the command
         if (execvp(tokens[0], tokens) == -1) {
             perror("execvp failed");
+            print_execution_error();
             _exit(127); 
         }
     } else {
@@ -426,19 +431,6 @@ size_t count_entries(char* raw_command, char chr) {
     for (char* c = raw_command; (*c) != '\0'; c++) if (*c == chr) res++;
     return res;
 }
-/*
-CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExecutionResult_t* execution_result){
-    size_t commands_num = 0;
-    Token_t* commands = tokenize(raw_command, &commands_num, '|');
-
-    for (size_t i = 0; i < commands_num; i++) {
-        execute_single_command(commands[i], execution_result);
-    }
-    clean_tokens(commands, commands_num);
-    
-    return execution_result;
-}
-*/
 
 /*
    ▄▄▄▄     ▄▄▄▄▄▄   ▄▄▄   ▄▄     ▄▄▄▄   ▄▄        ▄▄▄▄▄▄▄▄               ▄▄▄▄   ▄▄▄  ▄▄▄  ▄▄▄▄▄    
@@ -476,10 +468,10 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
 */
 
 CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExecutionResult_t* result) {
-    size_t num_cmds = 0;
+    size_t num_cmds;
     Token_t* commands = tokenize(raw_command, &num_cmds, '|');
     
-    int i;
+    size_t i;
     // prev_pipe_read_fd holds the file descriptor for the read end of the pipe 
     // that the current command (i) should read its input from.
     // It is initialized to STDIN_FILENO (0) for the first command.
@@ -501,15 +493,15 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
     
     // 5. Wait for all children to finish
     int status;
+
     for (int j = 0; j < i; j++) {
         if (waitpid(pids[j], &status, 0) == -1 && errno != ECHILD) {
-             perror("waitpid error");
+            perror("waitpid error");
+            print_execution_error();
         }
     }
 
     clean_tokens(commands, num_cmds);
-    
-    printf("\n--- Pipeline execution complete ---\n");
 }
 /*                      
  ▄▄▄  ▄▄▄     ▄▄      ▄▄▄▄▄▄   ▄▄▄   ▄▄ 
