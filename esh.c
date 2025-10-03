@@ -450,6 +450,32 @@ size_t count_entries(char* raw_command, char chr) {
     return res;
 }
 
+void wait_child_finish(int pid) {
+    int status;
+    if (waitpid(pid, &status, 0) == -1 && errno != ECHILD) {
+        perror("waitpid error");
+        print_execution_error();
+    }
+
+    if (WIFEXITED(status)) {
+        // 2. Extract the actual exit code (0-255)
+        int exit_code = WEXITSTATUS(status);
+        if (exit_code != 0) {
+            printf("  -> Child %d exited with Code: %d\n", pid, exit_code);
+            if (exit_code == 127)
+                print_command_not_found();
+            else
+                print_execution_error();
+        }
+    }
+    // NOTE: don't know if this check is really necessary 
+    else if (WIFSIGNALED(status)) {
+        // The process was terminated by a signal (e.g., kill, Ctrl+C)
+        printf("Child (PID %d) terminated by signal %d.\n", pid, WTERMSIG(status));
+        print_execution_error();
+    }
+}
+
 /*
    ▄▄▄▄     ▄▄▄▄▄▄   ▄▄▄   ▄▄     ▄▄▄▄   ▄▄        ▄▄▄▄▄▄▄▄               ▄▄▄▄   ▄▄▄  ▄▄▄  ▄▄▄▄▄    
  ▄█▀▀▀▀█    ▀▀██▀▀   ███   ██   ██▀▀▀▀█  ██        ██▀▀▀▀▀▀             ██▀▀▀▀█  ███  ███  ██▀▀▀██  
@@ -476,32 +502,7 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
             true, IS_SINGLE_COMMAND
         );
 
-        int status;
-        if (waitpid(pid, &status, 0) == -1 && errno != ECHILD) {
-            perror("waitpid error");
-            print_execution_error();
-        }
-
-        if (WIFEXITED(status)) {
-            // 2. Extract the actual exit code (0-255)
-            int exit_code = WEXITSTATUS(status);
-
-            if (exit_code != 0) {
-                printf("  -> Child %d exited with Code: %d\n", pid, exit_code);
-
-                if (exit_code == 127)
-                    print_command_not_found();
-                else
-                    print_execution_error();
-
-            }
-        }
-        // NOTE: don't know if this check is really necessary 
-        else if (WIFSIGNALED(status)) {
-            // The process was terminated by a signal (e.g., kill, Ctrl+C)
-            printf("Child (PID %d) terminated by signal %d.\n", pid, WTERMSIG(status));
-            print_execution_error();
-        }
+        wait_child_finish(pid);
     }
     clean_tokens(tokens, tokens_length);
 
@@ -558,32 +559,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
     // 5. Wait for all children to finish
 
     for (u_int32_t j = 0; j < num_cmds; j++) {
-        int status;
-        if (waitpid(pids[j], &status, 0) == -1 && errno != ECHILD) {
-            perror("waitpid error");
-            print_execution_error();
-        }
-
-        if (WIFEXITED(status)) {
-            // 2. Extract the actual exit code (0-255)
-            int exit_code = WEXITSTATUS(status);
-
-            if (exit_code != 0) {
-                printf("  -> Child %d exited with Code: %d\n", pids[j], exit_code);
-
-                if (exit_code == 127)
-                    print_command_not_found();
-                else
-                    print_execution_error();
-
-            }
-        }
-        // NOTE: don't know if this check is really necessary 
-        else if (WIFSIGNALED(status)) {
-            // The process was terminated by a signal (e.g., kill, Ctrl+C)
-            printf("Child (PID %d) terminated by signal %d.\n", pids[j], WTERMSIG(status));
-            print_execution_error();
-        }
+        wait_child_finish(pids[j]);
     }
 
     clean_tokens(commands, num_cmds);
