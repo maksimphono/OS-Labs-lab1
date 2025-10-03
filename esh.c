@@ -148,7 +148,8 @@ void init_environment() {
 }
 
 void cleanup(char* raw_command){
-    free(raw_command);
+    if (raw_command != NULL)
+        free(raw_command);
 }
 
 u_int32_t count_tokens(char* command, char separator) {
@@ -159,12 +160,12 @@ u_int32_t count_tokens(char* command, char separator) {
         if (command[i] == separator) tokens++;
     }
 
-    return tokens;
+    return tokens + 1;
 }
 
 Token_t* tokenize(char* command, size_t* tokens_len, const char separator) {
     // returns tokens of the command (all words, separated by space)
-    u_int32_t tokens_length = count_tokens(command, separator) + 1;
+    u_int32_t tokens_length = count_tokens(command, separator);
     Token_t* tokens = (Token_t*)malloc((tokens_length + 1) * sizeof(Token_t));
     const char sep[] = {separator, '\0'};
 
@@ -201,12 +202,13 @@ char* read_command_from_terminal() {
     ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
     const char* pattern = "^(\\s*\\|+)|(\\|+\\s*\\|+)|(\\|+\\s*)$"; // multiple pipes in row or spaces between pipes
 
-    processed_raw_command = (char*)malloc((bytes_read + 1) * sizeof(char));    
-
     if (check_regex(raw_command, pattern) == 0) {
         print_invalid_syntax();
+        free(raw_command);
         return NULL;
     }
+
+    processed_raw_command = (char*)malloc((bytes_read + 1) * sizeof(char));
 
     char* src = raw_command;
     char* dest = processed_raw_command;
@@ -400,8 +402,14 @@ void execute_custom_command(Token_t* tokens, size_t tokens_length, CommandExecut
         // C. Execute the command
         if (execvp(tokens[0], tokens) == -1) {
             perror("execvp failed");
-            print_execution_error();
-            _exit(127); 
+
+            if (errno == ENOENT) {
+                //print_command_not_found();
+                _exit(127);
+            } else {
+                //print_execution_error();
+                _exit(1);
+            }
         }
     } else {
         // --- PARENT PROCESS ---
@@ -492,16 +500,41 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
     }
     
     // 5. Wait for all children to finish
-    int status;
+    int status[num_cmds];
 
     for (int j = 0; j < i; j++) {
-        if (waitpid(pids[j], &status, 0) == -1 && errno != ECHILD) {
+        if (waitpid(pids[j], &status[j], 0) == -1 && errno != ECHILD) {
             perror("waitpid error");
             print_execution_error();
         }
+
+        if (WIFEXITED(status[j])) {
+            // 2. Extract the actual exit code (0-255)
+            int exit_code = WEXITSTATUS(status[j]);
+            
+            //printf("Child (PID %d) finished.\n", pids[j]);
+            //printf("  -> WIFEXITED: Yes\n");
+            
+            if (exit_code != 0) {
+                printf("  -> Command exited with Code: %d\n", exit_code);
+                if (exit_code == 127)
+                    print_command_not_found();
+                else
+                    print_execution_error();
+            }
+        }
+        /* NOTE: don't know if this check is really necessary 
+        else if (WIFSIGNALED(status[j])) {
+            // The process was terminated by a signal (e.g., kill, Ctrl+C)
+            print_execution_error();
+            //printf("Child (PID %d) terminated by signal %d.\n", pids[j], WTERMSIG(status));
+            //printf("  -> WIFEXITED: No\n");
+        }
+        */
     }
 
     clean_tokens(commands, num_cmds);
+    return result;
 }
 /*                      
  ▄▄▄  ▄▄▄     ▄▄      ▄▄▄▄▄▄   ▄▄▄   ▄▄ 
@@ -538,7 +571,8 @@ int main(int arg_n, char** arg_vc) {
             exit(0);
         }
 
-        cleanup(raw_command);
+        if (raw_command != NULL)
+            cleanup(raw_command);
     }
 
     return 0;
