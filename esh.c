@@ -129,6 +129,33 @@ int check_regex(char* str, const char* pattern) {
     return reti;
 }
 
+void write_to_terminal(const char *message) {
+    // 1. Open the controlling terminal device file.
+    // O_WRONLY: Open for writing.
+    int tty_fd = open("/dev/tty", O_WRONLY);
+
+    if (tty_fd == -1) {
+        // If /dev/tty cannot be opened (rare, maybe running without a terminal),
+        // we fall back to printing to stderr, which is usually the next best thing.
+        perror("Error opening /dev/tty. Falling back to stderr");
+        fprintf(stderr, "[Fallback Message]: %s\n", message);
+        return;
+    }
+
+    // 2. Write the message content.
+    ssize_t len = strlen(message);
+    // We use the write() system call on the new tty_fd.
+    ssize_t bytes_written = write(tty_fd, message, len);
+
+    if (bytes_written == -1 || bytes_written < len) {
+        // Handle partial write or error during write (optional, but good practice)
+        perror("Error writing to /dev/tty");
+    }
+    
+    // 3. Close the file descriptor.
+    close(tty_fd);
+}
+
 void init_environment() {
     const char* wd = getenv("PWD");
 
@@ -188,8 +215,10 @@ Token_t* tokenize(char* command, u_int32_t* tokens_len, const char separator) {
 
 void clean_tokens(Token_t* tokens, u_int32_t tokens_length) {
     for (u_int32_t i = 0; i < tokens_length; i++) {
-        if (tokens[i] != NULL)
+        if (tokens[i] != NULL) {
+            printf("Freeing: %s\n", tokens[i]);
             free(tokens[i]);
+        }
     }
     free(tokens);
 }
@@ -338,6 +367,25 @@ Handler_fn find_buildin_handler(Token_t cmd){
  ▀▀▀▀▀▀▀▀  ▀▀▀  ▀▀▀  ▀▀▀▀▀▀▀▀     ▀▀▀▀     ▀▀▀▀       ▀▀       ▀▀▀▀    ▀▀    ▀▀▀  ▀▀▀▀▀   
 */
 
+int execvp_ignore_redirect(Token_t command, Token_t* tokens, u_int32_t tokens_length){
+    u_int32_t length = 0;
+    Token_t* tokens_without_redirect = (Token_t*)malloc((tokens_length + 1) * sizeof(Token_t));
+    int result = 0;
+    //tokens_without_redirect[0] = command;
+
+    for (u_int32_t i = 0; tokens[i] != NULL; i++) {
+        if (tokens[i][0] != '>') {
+            tokens_without_redirect[length++] = tokens[i];
+        }
+    }
+    tokens_without_redirect[length] = NULL;
+
+    result = execvp(tokens_without_redirect[0], tokens_without_redirect);
+    free(tokens_without_redirect);
+
+    return result;
+}
+
 void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result) {
     Handler_fn handler = find_buildin_handler(tokens[0]);
 
@@ -349,8 +397,17 @@ void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandEx
 }
 
 void remove_nth_token(Token_t* tokens, u_int32_t tokens_length, u_int32_t n) {
-    memcpy(tokens + n, tokens + n + 1, (tokens_length - n - 1) * sizeof(Token_t));
-    tokens[tokens_length - 1] = NULL;
+    if (tokens[n] == NULL || n >= tokens_length) {
+        return;
+    }
+
+    free(tokens[n]);
+
+    for (u_int32_t i = n; tokens[i] != NULL; i++) {
+        tokens[i] = tokens[i + 1];
+    }
+    //memcpy(tokens + n, tokens + n + 1, (tokens_length - n - 1) * sizeof(Token_t));
+    //tokens[tokens_length - 1] = NULL;
 }
 
 int* find_stdout_redirect_targets(Token_t* tokens, u_int32_t tokens_length, u_int32_t* targets_num) {
@@ -378,15 +435,17 @@ int* find_stdout_redirect_targets(Token_t* tokens, u_int32_t tokens_length, u_in
         Token_t current_target = tokens[ids[i]];
         //printf("Target: %s\n", current_target + 1);
         fds[i] = open(current_target + 1, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        //remove_nth_token(tokens, ids[i]);
+        //printf("Removing %d-th token %s\n", ids[i] - i, tokens[ids[i] - i]);
+        //remove_nth_token(tokens, tokens_length, ids[i] - i);
         //printf("Removing %d-th token, len = %d\n", ids[i], tokens_length);
-        
+        /*
         int j;
-        for (j = ids[i]; tokens[j + 1] != NULL; j++) {
+        for (j = ids[i] - i; j < tokens_length - i; j++) {
             printf("%s <- %s\n", tokens[j], tokens[j + 1]);
             memcpy(tokens + j, tokens + j + 1, sizeof(Token_t));
         }
-        
+        */
+        //tokens[j] = NULL;
         //free(tokens[tokens_length - i - 1]);
         //tokens[tokens_length - i - 1] = NULL;
         //memset(tokens + j, tokens + j + 1, sizeof(Token_t));
@@ -395,15 +454,13 @@ int* find_stdout_redirect_targets(Token_t* tokens, u_int32_t tokens_length, u_in
         //targets[i] = (Token_t)malloc(strlen(current_target) * sizeof(char));
         //strcpy(targets[i], current_target + 1);
     }
-    //tokens[tokens_length - 1] = NULL;
-    //tokens[tokens_length - 2] = NULL;
-
-    for (int k = tokens_length - *targets_num; k < tokens_length; k++) {
-        tokens[k] = NULL;
+    /*
+    for (int k = 0; tokens[k] != NULL; k++) {
+        puts(tokens[k]);
+        //tokens[k] = NULL;
     }
-
+    */
     free(ids);
-
     return fds;
 }
 
@@ -466,21 +523,18 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
 
         u_int32_t stdout_targets_num;
         int* stdout_targets = find_stdout_redirect_targets(tokens, tokens_length, &stdout_targets_num);
-        if (dup2(stdout_targets[stdout_targets_num - 1], STDOUT_FILENO) == -1) {
+        if (stdout_targets_num != 0 && dup2(stdout_targets[stdout_targets_num - 1], STDOUT_FILENO) == -1) {
             perror("dup2 failed for last stdout_targets");
             print_execution_error();
             exit(1);
         }
-        //puts("End find_stdout_redirect_targets");
         for (u_int32_t i = 0; i < stdout_targets_num; i++) {
             close(stdout_targets[i]);
         }
 
-        //exit(0);
-
         if (is_buildin(tokens[0])) {
             _exit(0); // don't do anything, exit immediately
-        } else if (execvp(tokens[0], tokens) == -1) { // C. Execute the command
+        } else if (execvp_ignore_redirect(tokens[0], tokens, tokens_length) == -1) { // C. Execute the command
             perror("execvp failed");
             /*
             When execvp() fails I must check if it was due to non-existing command,
@@ -608,6 +662,8 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
     if (num_cmds == 1) {
         // it's a single command
         execute_single_command(raw_command, result);
+        puts("Cleaninig tokens");
+        printf("%u, %u", commands[0], raw_command);
         clean_tokens(commands, num_cmds);
         return result;
     }
@@ -624,6 +680,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
             &pids[i], &prev_pipe_read_fd, 
             (i < num_cmds - 1), IS_NOT_SINGLE_COMMAND
         );
+        puts("Cleaninig tokens");
         clean_tokens(tokens, tokens_length);
     }
 
@@ -638,6 +695,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
         wait_child_finish(pids[j]);
     }
 
+    puts("Cleaning commands");
     clean_tokens(commands, num_cmds);
     return result;
 }
