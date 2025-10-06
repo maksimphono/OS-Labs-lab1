@@ -396,20 +396,7 @@ void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandEx
     handler(tokens, tokens_length);
 }
 
-void remove_nth_token(Token_t* tokens, u_int32_t tokens_length, u_int32_t n) {
-    if (tokens[n] == NULL || n >= tokens_length) {
-        return;
-    }
-
-    free(tokens[n]);
-
-    for (u_int32_t i = n; tokens[i] != NULL; i++) {
-        tokens[i] = tokens[i + 1];
-    }
-    //memcpy(tokens + n, tokens + n + 1, (tokens_length - n - 1) * sizeof(Token_t));
-    //tokens[tokens_length - 1] = NULL;
-}
-
+// TODO: refactor, optimize this
 int* find_stdout_redirect_targets(Token_t* tokens, u_int32_t tokens_length, u_int32_t* targets_num) {
     u_int32_t* ids = (u_int32_t*)malloc(tokens_length * sizeof(int));
     int* fds;
@@ -425,41 +412,11 @@ int* find_stdout_redirect_targets(Token_t* tokens, u_int32_t tokens_length, u_in
 
     fds = (int*)malloc(*targets_num * sizeof(int));
 
-    /* Idea:
-    For every token: open file descriptor by the name, specified in token, 
-    then remove this token from the list of tokens by moving
-    everyting one place to the left (since we don't want this argument to appear during program execution)
-    */
-
     for (u_int32_t i = 0; i < *targets_num; i++){
         Token_t current_target = tokens[ids[i]];
-        //printf("Target: %s\n", current_target + 1);
         fds[i] = open(current_target + 1, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        //printf("Removing %d-th token %s\n", ids[i] - i, tokens[ids[i] - i]);
-        //remove_nth_token(tokens, tokens_length, ids[i] - i);
-        //printf("Removing %d-th token, len = %d\n", ids[i], tokens_length);
-        /*
-        int j;
-        for (j = ids[i] - i; j < tokens_length - i; j++) {
-            printf("%s <- %s\n", tokens[j], tokens[j + 1]);
-            memcpy(tokens + j, tokens + j + 1, sizeof(Token_t));
-        }
-        */
-        //tokens[j] = NULL;
-        //free(tokens[tokens_length - i - 1]);
-        //tokens[tokens_length - i - 1] = NULL;
-        //memset(tokens + j, tokens + j + 1, sizeof(Token_t));
-        //printf("Length now: %d\n", tokens_length - i - 1);
-        //memcpy(tokens + ids[i], tokens + ids[i] + 1, (tokens_length - ids[i] - 1) * sizeof(Token_t));
-        //targets[i] = (Token_t)malloc(strlen(current_target) * sizeof(char));
-        //strcpy(targets[i], current_target + 1);
     }
-    /*
-    for (int k = 0; tokens[k] != NULL; k++) {
-        puts(tokens[k]);
-        //tokens[k] = NULL;
-    }
-    */
+
     free(ids);
     return fds;
 }
