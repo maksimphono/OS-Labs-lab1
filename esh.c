@@ -68,6 +68,8 @@ void print_blocked_syscall(char* syscall_name, int count, ...) {
 
 #define IS_STDOUT_REDIRECTION(token) (token[0] == '>')
 #define IS_NOT_STDOUT_REDIRECTION(token) (token[0] != '>')
+
+#define NUMBER_OF_SYSCALLS 12
 struct {
     char* current_path;
     bool EXIT_GRACEFULLY;
@@ -83,6 +85,39 @@ typedef struct {
 #define DEFAULT_EXECUTION_RESULT { \
     false, \
     0 \
+}
+
+// Structure, that will hold rules for each syscall, each element is a syscall with list of corresponding forbidden agruments
+struct {
+    char** read;
+    char** write;
+    char** open;
+    char** mmap;
+    char** pipe;
+    char** sched_yield;
+    char** dup;
+    char** clone;
+    char** fork;
+    char** execve;
+    char** mkdir;
+    char** chmod;
+} Syscall_rules;
+
+char*** get_rules_for_syscall_id(u_int32_t id){
+    switch(id) {
+    case 0:  return &Syscall_rules.read;
+    case 1:  return &Syscall_rules.write;
+    case 2:  return &Syscall_rules.open;
+    case 9:  return &Syscall_rules.mmap; 
+    case 22: return &Syscall_rules.pipe;
+    case 24: return &Syscall_rules.sched_yield;
+    case 32: return &Syscall_rules.dup;
+    case 56: return &Syscall_rules.clone;
+    case 57: return &Syscall_rules.fork;
+    case 59: return &Syscall_rules.execve;
+    case 83: return &Syscall_rules.mkdir;
+    case 90: return &Syscall_rules.chmod;
+    }
 }
 
 typedef char* Token_t;
@@ -253,6 +288,46 @@ void init_environment() {
     setenv("OLDPWD", wd, 0);
     setenv("LANG", DEFAULT_ENV_LANG, 0);
     setenv("ESH_VERSION", DEFAULT_ENV_VERSION, 0);
+
+    // Initialize syscalls rules:
+    memset(&Syscall_rules, 0, NUMBER_OF_SYSCALLS * sizeof(char**));
+    //Syscall_rules.read = NULL;
+    //Syscall_rules.write = NULL;
+    //Syscall_rules.open = NULL;
+    //Syscall_rules.mmap = NULL; 
+    //Syscall_rules.pipe = NULL;
+    //Syscall_rules.sched_yield = NULL;
+    //Syscall_rules.dup = NULL;
+    //Syscall_rules.clone = NULL;
+    //Syscall_rules.fork = NULL;
+    //Syscall_rules.execve = NULL;
+    //Syscall_rules.mkdir = NULL;
+    //Syscall_rules.chmod = NULL;
+}
+
+void set_rules_for_syscall_name(char* name, char** arguments, u_int32_t arguments_length) {
+    u_int32_t ids[] = {0, 1, 2, 9, 22, 24, 32, 56, 57, 59, 83, 90};
+    const char* names[] = {"read", "write", "open", "mmap", "pipe", "sched_yield", "dup", "clone", "fork", "execve", "mkdir", "chmod"};
+    char*** rule = NULL;
+    u_int32_t i;
+
+    for (i = 0; i < 12; i++) {
+        if (strcmp(names[i], name) == 0) {
+            rule = get_rules_for_syscall_id(ids[i]);
+            break;
+        }
+    }
+
+    if (*rule == NULL){
+        *rule = (char**)malloc((arguments_length + 1) * sizeof(char*));
+
+        for (i = 0; i < arguments_length; i++) {
+            (*rule)[i] = (char*)malloc(sizeof(arguments[i]) * sizeof(char));
+            strcpy((*rule)[i], arguments[i]);
+        }
+
+        (*rule)[arguments_length] = NULL;
+    }
 }
 
 void cleanup(char* raw_command){
@@ -296,6 +371,25 @@ Token_t* tokenize(char* command, u_int32_t* tokens_len, const char separator) {
     return tokens;
 }
 
+Token_t nth_token(char* string, char separator, u_int32_t n) {
+    u_int32_t i = 0;
+    const char sep[] = {separator, '\0'};
+    Token_t token = strtok(string, sep);
+
+    while (token != NULL && i < n) {
+        //tokens[i] = token;
+        //tokens[i] = (Token_t)malloc(strlen(token) * sizeof(char));
+        //strcpy(tokens[i], token);
+
+        token = strtok(NULL, sep);
+        i++;
+    }
+
+    if (i == n) return token;
+
+    return NULL;
+}
+
 void clean_tokens(Token_t* tokens, u_int32_t tokens_length) {
     for (u_int32_t i = 0; i < tokens_length; i++) {
         if (tokens[i] != NULL) {
@@ -304,6 +398,53 @@ void clean_tokens(Token_t* tokens, u_int32_t tokens_length) {
         }
     }
     free(tokens);
+}
+
+Token_t* read_rules_file(Token_t filename, u_int32_t* rules_length) {
+    Token_t* rules = NULL;
+    u_int32_t rules_len = 0;
+    FILE* rules_file = fopen(filename, "r");
+    
+    u_int32_t arguments_number = 0;
+    char* arguments[] = {NULL, NULL, NULL, NULL, NULL, NULL};
+    char* line;
+    size_t line_length = 0;
+
+    ssize_t bytes_read = getline(&line, &line_length, rules_file);
+
+    while (bytes_read != EOF) {
+        line[bytes_read - 1] = '\0';
+
+        u_int32_t tokens_length = 0;
+        Token_t* tokens = tokenize(nth_token(line, ':', 1), &tokens_length, ' ');
+        char* syscall_name = tokens[0];
+        char** raw_arguments = tokens + 1;
+        arguments_number = 0;
+
+        //for (int i = 0; i < tokens_length; i++)
+        //    puts(tokens[i]);
+        if (raw_arguments == NULL) {
+            printf("raw_arguments = NULL\n");
+            fflush(stdout);
+        } else {
+            puts("Arguments:");
+            for (int i = 1; i < tokens_length; i++){
+                arguments[i - 1] = nth_token(tokens[i], '=', 1);
+                arguments_number++;
+                printf("%s ", arguments[i - 1]);
+            }
+            printf("\nGot %d arguments\n", arguments_number);
+            fflush(stdout);
+
+            //printf("Arg for write: %d\n", Syscall_rules.write[2]);
+        }
+
+        set_rules_for_syscall_name(syscall_name, arguments, arguments_number);
+
+        bytes_read = getline(&line, &line_length, rules_file);
+    }
+
+    fclose(rules_file);
 }
 
 char* read_command_from_terminal() {
@@ -419,10 +560,22 @@ void handle_buildin_exit(Token_t* tokens, u_int32_t tokens_leng) {
     global_state.EXIT_GRACEFULLY = true;
 }
 
+void handle_buildin_sandbox(Token_t* tokens, u_int32_t tokens_leng) {
+    if (tokens_leng < 2) {
+        print_invalid_syntax();
+    }
+
+    puts("Executing sandbox");
+    u_int32_t len = 0;
+    read_rules_file(tokens[1], &len);
+    exit(0);
+}
+
 Cmd_Handler_map_entry_t cmd_handler_map[] = {
     {"cd", handle_buildin_cd},
     {"export", handle_buildin_export},
-    {"exit", handle_buildin_exit}
+    {"exit", handle_buildin_exit},
+    {"sandbox", handle_buildin_sandbox}
     //{"env", handle_buildin_env}
 };
 
