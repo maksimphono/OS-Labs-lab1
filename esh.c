@@ -63,6 +63,11 @@ void print_blocked_syscall(char* syscall_name, int count, ...) {
 
 #define IS_SINGLE_COMMAND true
 #define IS_NOT_SINGLE_COMMAND false
+
+#define IS_CHILD(p_id) (p_id == 0)
+
+#define IS_STDOUT_REDIRECTION(token) (token[0] == '>')
+#define IS_NOT_STDOUT_REDIRECTION(token) (token[0] != '>')
 struct {
     char* current_path;
     bool EXIT_GRACEFULLY;
@@ -129,6 +134,84 @@ int check_regex(char* str, const char* pattern) {
     return reti;
 }
 
+// Same as regular 'execvp', but ignores all stdout redirections
+int execvp_ignore_redirect(Token_t command, Token_t* tokens, u_int32_t tokens_length){
+    u_int32_t length = 0;
+    Token_t* tokens_without_redirect = (Token_t*)malloc((tokens_length + 1) * sizeof(Token_t));
+    int result = 0;
+
+    for (u_int32_t i = 0; tokens[i] != NULL; i++) {
+        if (IS_NOT_STDOUT_REDIRECTION(tokens[i])) {
+            tokens_without_redirect[length++] = tokens[i];
+        }
+    }
+    tokens_without_redirect[length] = NULL;
+
+    result = execvp(tokens_without_redirect[0], tokens_without_redirect);
+    free(tokens_without_redirect);
+
+    return result;
+}
+
+// Waits for child process to finish execution, analyzes exit code
+// and print corresponding error message if necessary
+void wait_child_finish(int pid) {
+    int status;
+    if (waitpid(pid, &status, 0) == -1 && errno != ECHILD) {
+        perror("waitpid error");
+        print_execution_error();
+    }
+
+    if (WIFEXITED(status)) {
+        // 2. Extract the actual exit code (0-255)
+        int exit_code = WEXITSTATUS(status);
+        if (exit_code != 0) {
+            printf("  -> Child %d exited with Code: %d\n", pid, exit_code);
+            switch (exit_code) {
+            case 127:
+                print_command_not_found();
+                break;
+            default:
+                print_execution_error();
+                break;
+            }
+        }
+    }
+    // NOTE: don't know if this check is really necessary 
+    else if (WIFSIGNALED(status)) {
+        // The process was terminated by a signal (e.g., kill, Ctrl+C)
+        printf("Child (PID %d) terminated by signal %d.\n", pid, WTERMSIG(status));
+        print_execution_error();
+    }
+}
+
+// Finds all files (or devices) where stdout is redirected in the command, opens corresponding file descriptors and returns them in the array
+int* find_stdout_redirect_targets(Token_t* tokens, u_int32_t tokens_length, u_int32_t* targets_num) {
+    u_int32_t* ids = (u_int32_t*)malloc(tokens_length * sizeof(int));
+    int* fds;
+    u_int32_t ids_len = 0;
+
+    for (u_int32_t i = 1; i < tokens_length; i++) { // assuming first token is the command
+        if (IS_STDOUT_REDIRECTION(tokens[i])) {
+            ids[ids_len++] = i;
+        }
+    }
+
+    *targets_num = ids_len;
+
+    fds = (int*)malloc(*targets_num * sizeof(int));
+
+    for (u_int32_t i = 0; i < *targets_num; i++){
+        Token_t current_target = tokens[ids[i]];
+        fds[i] = open(current_target + 1, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    }
+
+    free(ids);
+    return fds;
+}
+
+// Writes message to current terminal session, 
+// regardless of is process child or where it's stdout points to
 void write_to_terminal(const char *message) {
     // 1. Open the controlling terminal device file.
     // O_WRONLY: Open for writing.
@@ -347,7 +430,6 @@ const size_t cmd_handler_map_size = sizeof(cmd_handler_map) / sizeof(Cmd_Handler
 
 Handler_fn find_buildin_handler(Token_t cmd){
     for (u_int32_t i = 0; i < cmd_handler_map_size; i++) {
-        //printf("%s == %s", cmd, cmd_handler_map[i].cmd);
         if (strcmp(cmd, cmd_handler_map[i].cmd) == 0) {
             return cmd_handler_map[i].handler;
         }
@@ -367,25 +449,6 @@ Handler_fn find_buildin_handler(Token_t cmd){
  ▀▀▀▀▀▀▀▀  ▀▀▀  ▀▀▀  ▀▀▀▀▀▀▀▀     ▀▀▀▀     ▀▀▀▀       ▀▀       ▀▀▀▀    ▀▀    ▀▀▀  ▀▀▀▀▀   
 */
 
-int execvp_ignore_redirect(Token_t command, Token_t* tokens, u_int32_t tokens_length){
-    u_int32_t length = 0;
-    Token_t* tokens_without_redirect = (Token_t*)malloc((tokens_length + 1) * sizeof(Token_t));
-    int result = 0;
-    //tokens_without_redirect[0] = command;
-
-    for (u_int32_t i = 0; tokens[i] != NULL; i++) {
-        if (tokens[i][0] != '>') {
-            tokens_without_redirect[length++] = tokens[i];
-        }
-    }
-    tokens_without_redirect[length] = NULL;
-
-    result = execvp(tokens_without_redirect[0], tokens_without_redirect);
-    free(tokens_without_redirect);
-
-    return result;
-}
-
 void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result) {
     Handler_fn handler = find_buildin_handler(tokens[0]);
 
@@ -396,31 +459,7 @@ void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandEx
     handler(tokens, tokens_length);
 }
 
-// TODO: refactor, optimize this
-int* find_stdout_redirect_targets(Token_t* tokens, u_int32_t tokens_length, u_int32_t* targets_num) {
-    u_int32_t* ids = (u_int32_t*)malloc(tokens_length * sizeof(int));
-    int* fds;
-    u_int32_t j = 0;
-
-    for (u_int32_t i = 1; i < tokens_length; i++) { // assuming first token is the command
-        if (tokens[i][0] == '>') {
-            ids[j++] = i;
-        }
-    }
-
-    *targets_num = j;
-
-    fds = (int*)malloc(*targets_num * sizeof(int));
-
-    for (u_int32_t i = 0; i < *targets_num; i++){
-        Token_t current_target = tokens[ids[i]];
-        fds[i] = open(current_target + 1, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    }
-
-    free(ids);
-    return fds;
-}
-
+// Executes custom (non-buildin) command from executable file
 void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last, bool is_single){
     int pipefd[2];
 
@@ -448,7 +487,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         exit(1);
     }
 
-    if (*pid == 0) {
+    if (IS_CHILD(*pid)) {
         // --- CHILD PROCESS ---
         // A. INPUT REDIRECTION (for all commands except the first)
         // If the input is supposed to come from a pipe (not STDIN_FILENO)
@@ -456,8 +495,6 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         if (*prev_pipe_read_fd != STDIN_FILENO) {
             // Redirect stdin (FD 0) to the read end of the previous pipe
             if (dup2(*prev_pipe_read_fd, STDIN_FILENO) == -1) {
-                perror("dup2 failed for stdin");
-                print_execution_error();
                 _exit(1);
             }
             // Child closes its inherited copy of the previous pipe's read end
@@ -469,8 +506,6 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         if (!is_single && is_last) {
             // Redirect stdout (FD 1) to the write end of the current pipe
             if (dup2(pipefd[1], STDOUT_FILENO) == -1) {
-                perror("dup2 failed for stdout");
-                print_execution_error();
                 _exit(1);
             }
             // Child closes its inherited copies of the current pipe's FDs
@@ -480,10 +515,8 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
 
         u_int32_t stdout_targets_num;
         int* stdout_targets = find_stdout_redirect_targets(tokens, tokens_length, &stdout_targets_num);
-        if (stdout_targets_num != 0 && dup2(stdout_targets[stdout_targets_num - 1], STDOUT_FILENO) == -1) {
-            perror("dup2 failed for last stdout_targets");
-            print_execution_error();
-            exit(1);
+        if (stdout_targets_num > 0 && dup2(stdout_targets[stdout_targets_num - 1], STDOUT_FILENO) == -1) {
+            _exit(1);
         }
         for (u_int32_t i = 0; i < stdout_targets_num; i++) {
             close(stdout_targets[i]);
@@ -524,42 +557,10 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
             // Parent MUST close the write end of the new pipe immediately.
             // This prevents the child (writer) from hanging the next command (reader).
             close(pipefd[1]); 
-            
+
             // Store the read end for the next iteration's input
             *prev_pipe_read_fd = pipefd[0]; 
         }
-    }
-}
-
-size_t count_entries(char* raw_command, char chr) {
-    size_t res = 0;
-    for (char* c = raw_command; (*c) != '\0'; c++) if (*c == chr) res++;
-    return res;
-}
-
-void wait_child_finish(int pid) {
-    int status;
-    if (waitpid(pid, &status, 0) == -1 && errno != ECHILD) {
-        perror("waitpid error");
-        print_execution_error();
-    }
-
-    if (WIFEXITED(status)) {
-        // 2. Extract the actual exit code (0-255)
-        int exit_code = WEXITSTATUS(status);
-        if (exit_code != 0) {
-            printf("  -> Child %d exited with Code: %d\n", pid, exit_code);
-            if (exit_code == 127)
-                print_command_not_found();
-            else
-                print_execution_error();
-        }
-    }
-    // NOTE: don't know if this check is really necessary 
-    else if (WIFSIGNALED(status)) {
-        // The process was terminated by a signal (e.g., kill, Ctrl+C)
-        printf("Child (PID %d) terminated by signal %d.\n", pid, WTERMSIG(status));
-        print_execution_error();
     }
 }
 
@@ -573,6 +574,7 @@ void wait_child_finish(int pid) {
   ▀▀▀▀▀     ▀▀▀▀▀▀   ▀▀   ▀▀▀     ▀▀▀▀   ▀▀▀▀▀▀▀▀  ▀▀▀▀▀▀▀▀               ▀▀▀▀   ▀▀    ▀▀  ▀▀▀▀▀  
 */
 
+// Executes single command, that is not part of the pipeline
 CommandExecutionResult_t* execute_single_command(char* command, CommandExecutionResult_t* execution_result) {
     u_int32_t tokens_length;
     Token_t* tokens = tokenize(command, &tokens_length, ' ');
@@ -606,6 +608,7 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
  ▀▀          ▀▀▀▀    ▀▀▀▀▀▀▀▀  ▀▀▀▀▀▀▀▀         ▀▀         ▀▀▀▀▀▀   ▀▀        ▀▀▀▀▀▀▀▀   ▀▀▀▀▀▀   ▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀
 */
 
+// Executes full pipeline of commands (series of commands, connected by pipes '|')
 CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExecutionResult_t* result) {
     u_int32_t num_cmds;
     Token_t* commands = tokenize(raw_command, &num_cmds, '|');
@@ -692,8 +695,7 @@ int main(int arg_n, char** arg_vc) {
             exit(0);
         }
 
-        if (raw_command != NULL)
-            cleanup(raw_command);
+        cleanup(raw_command);
     }
 
     return 0;
