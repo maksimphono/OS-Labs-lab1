@@ -10,6 +10,8 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <regex.h>
+#include <sys/user.h> // For struct user_regs_struct
+#include <sys/syscall.h>
 
 #include <errno.h>
 #include <stdbool.h>
@@ -223,6 +225,8 @@ void wait_child_finish(int pid) {
         printf("Child (PID %d) terminated by signal %d.\n", pid, WTERMSIG(status));
         print_execution_error();
     }
+
+    fflush(stdout);
 }
 
 // Finds all files (or devices) where stdout is redirected in the command, opens corresponding file descriptors and returns them in the array
@@ -652,6 +656,78 @@ void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandEx
     handler(tokens, tokens_length);
 }
 
+// TODO: make this method detect and block undesired syscalls
+int run_tracer(pid_t pid) {
+    int status;
+    int in_syscall = 0; // 0=waiting for entry, 1=waiting for exit
+
+    // Wait for the child to stop (first stop is right after PTRACE_TRACEME)
+    if (waitpid(pid, &status, 0) == -1) {
+        perror("tracer initial waitpid failed");
+        return 1;
+    }
+
+    // PTRACE_SETOPTIONS ensures we stop twice per syscall (entry and exit)
+    if (ptrace(PTRACE_SETOPTIONS, pid, 0, PTRACE_O_TRACESYSGOOD) == -1) {
+        perror("PTRACE_SETOPTIONS failed");
+        return 1;
+    }
+
+    while (WIFSTOPPED(status)) {
+        struct user_regs_struct regs;
+
+        // 1. Get the current register values
+        if (ptrace(PTRACE_GETREGS, pid, 0, &regs) == -1) {
+            perror("PTRACE_GETREGS failed");
+            return 1;
+        }
+
+        // --- Syscall Entry (The first stop) ---
+        if (WSTOPSIG(status) & 0x80 || in_syscall == 0) {
+            long syscall_num = regs.orig_rax; // Syscall number is stored in orig_rax (x86_64)
+
+            // Print to stderr or /dev/tty to bypass pipeline redirection
+            fprintf(stderr, "\n[TRACE %d] Entry: %ld", 
+                   pid, syscall_num);
+            
+            in_syscall = 1; // Now we are waiting for the exit
+        } 
+        // --- Syscall Exit (The second stop) ---
+        else {
+            long return_value = regs.rax; // Return value is stored in rax (x86_64)
+
+            fprintf(stderr, " -> Ret: %ld", return_value);
+            
+            in_syscall = 0; // Now we are waiting for the next entry
+        }
+        
+        // Resume execution and wait for the next syscall stop
+        if (ptrace(PTRACE_SYSCALL, pid, 0, 0) == -1) {
+            perror("PTRACE_SYSCALL failed");
+            // If PTRACE_SYSCALL fails, we break the loop, but run_tracer needs to signal failure
+            // We rely on the final return 0 if the loop finishes successfully.
+            // If the break occurs, the final waitpid outside the loop will handle termination.
+            break; 
+        }
+        
+        // Wait for the tracee to stop again (either due to syscall or termination)
+        if (waitpid(pid, &status, 0) == -1) {
+            // A waitpid failure is a critical tracing error
+            perror("tracer subsequent waitpid failed");
+            return 1;
+        }
+
+        // If the child terminated, exit the tracing loop
+        if (WIFEXITED(status) || WIFSIGNALED(status)) {
+            fprintf(stderr, "\n[TRACE %d] Command terminated.\n", pid);
+            break;
+        }
+    }
+    
+    // If we exit the while loop cleanly, return 0
+    return 0;
+}
+
 // Executes custom (non-buildin) command from executable file
 void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last, bool is_single){
     int pipefd[2];
@@ -686,7 +762,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         // If the input is supposed to come from a pipe (not STDIN_FILENO)
         printf("Child %s\n", tokens[0]);
         if (*prev_pipe_read_fd != STDIN_FILENO) {
-            // Redirect stdin (FD 0) to the read end of the previous pipe
+            // Redirect    //  stdin (FD 0) to the read end of the previous pipe
             if (dup2(*prev_pipe_read_fd, STDIN_FILENO) == -1) {
                 _exit(1);
             }
@@ -747,7 +823,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         // --- PARENT PROCESS ---
         
         // 3. PARENT CLEANUP and FD Management
-        
+
         // A. Close the read end of the previous pipe (it's not needed anymore 
         // since the child now owns the necessary FD 0 copy).
         if (*prev_pipe_read_fd != STDIN_FILENO) {
@@ -764,15 +840,31 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
             *prev_pipe_read_fd = pipefd[0];
 
         }
-        if (global_state.mode == SANDBOX) {
-                // run_tracer()
-                write_to_terminal("run_tracer\n");
-                
-                int tracee_status;
-                waitpid(*pid, &tracee_status, 0);
 
-                _exit(WEXITSTATUS(tracee_status));
+        if (global_state.mode == SANDBOX) {
+            // TODO: refactor this logic, make it more reusable, test
+
+            int tracee_status;
+            waitpid(*pid, &tracee_status, 0);
+
+            int tracer_result = run_tracer(*pid);
+
+            if (tracer_result != 0) {
+                _exit(tracer_result);
             }
+            if (WIFEXITED(tracee_status)) {
+                 // Tracing succeeded, and Tracee exited normally (status 0-255).
+                _exit(WEXITSTATUS(tracee_status));
+            } else if (WIFSIGNALED(tracee_status)) {
+                 // Tracee was terminated by a signal S. Exit with 128 + S.
+                 // This ensures the weird 212 status is replaced by a standard signal status.
+                _exit(128 + WTERMSIG(tracee_status)); 
+            } else {
+                 // Fallback for unexpected status (e.g., still stopped).
+                _exit(1); 
+            }
+        }
+        _exit(0);
     }
 }
 
@@ -789,14 +881,17 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
 
         int tracee_pid;
 
-        write_to_terminal("Tracer\n");
+        //write_to_terminal("Tracer\n");
         // Will execute the command, inspect it and wait for it to finish execution internally
         execute_custom_command(
             tokens, tokens_length, execution_result, 
             &tracee_pid, prev_pipe_read_fd, is_last, is_single
         );
+
+        _exit(0);
     } else {
         // MAIN PROCESS
+        fflush(stdout);
         return;
     }
 }
@@ -835,7 +930,6 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
                 true, IS_SINGLE_COMMAND
             );
         }
-        
 
         wait_child_finish(pid);
     }
