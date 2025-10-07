@@ -656,7 +656,7 @@ void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandEx
     handler(tokens, tokens_length);
 }
 
-// TODO: make this method detect and block undesired syscalls
+// TODO: make this method detect and block undesired syscalls ; refactor this
 int run_tracer(pid_t pid) {
     int status;
     int in_syscall = 0; // 0=waiting for entry, 1=waiting for exit
@@ -687,9 +687,8 @@ int run_tracer(pid_t pid) {
             long syscall_num = regs.orig_rax; // Syscall number is stored in orig_rax (x86_64)
 
             // Print to stderr or /dev/tty to bypass pipeline redirection
-            fprintf(stderr, "\n[TRACE %d] Entry: %ld", 
-                   pid, syscall_num);
-            
+            fprintf(stderr, "\n[TRACE %d] Entry: %ld", pid, syscall_num);
+
             in_syscall = 1; // Now we are waiting for the exit
         } 
         // --- Syscall Exit (The second stop) ---
@@ -844,10 +843,10 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         if (global_state.mode == SANDBOX) {
             // TODO: refactor this logic, make it more reusable, test
 
+            int tracer_result = run_tracer(*pid);
+
             int tracee_status;
             waitpid(*pid, &tracee_status, 0);
-
-            int tracer_result = run_tracer(*pid);
 
             if (tracer_result != 0) {
                 _exit(tracer_result);
