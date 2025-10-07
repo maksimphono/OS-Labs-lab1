@@ -70,12 +70,15 @@ void print_blocked_syscall(char* syscall_name, int count, ...) {
 #define IS_NOT_STDOUT_REDIRECTION(token) (token[0] != '>')
 
 //#define NUMBER_OF_SYSCALLS 12
+typedef enum {NORMAL, SANDBOX} Mode;
 struct {
     char* current_path;
     bool EXIT_GRACEFULLY;
+    Mode mode;
 } global_state = {
     NULL,
-    NULL
+    NULL,
+    NORMAL
 };
 
 typedef struct {
@@ -335,6 +338,7 @@ void set_rules_for_syscall_name(char* name, char** arguments, u_int32_t argument
 }
 
 void cleanup(char* raw_command){
+    global_state.mode = NORMAL;
     if (raw_command != NULL)
         free(raw_command);
 }
@@ -603,24 +607,8 @@ void handle_buildin_sandbox(Token_t* tokens, u_int32_t tokens_leng) {
 
     puts("Executing sandbox");
     read_rules_file(tokens[1]);
-    
-/*
-    puts("Rules for write:");
-    char** rules = Syscall_rules.write;
-    for (int i = 0; rules[i] != NULL; i++)
-        printf("%s ", rules[i]);
 
-    puts("\nRules for read:");
-    rules = Syscall_rules.read;
-    for (int i = 0; rules[i] != NULL; i++)
-        printf("%s ", rules[i]);
-
-    puts("\nRules for open:");
-    rules = Syscall_rules.open;
-    for (int i = 0; rules[i] != NULL; i++)
-        printf("%s ", rules[i]);
-*/
-    //exit(0);
+    global_state.mode = SANDBOX;
 }
 
 Cmd_Handler_map_entry_t cmd_handler_map[] = {
@@ -729,21 +717,30 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
 
         if (is_buildin(tokens[0])) {
             _exit(0); // don't do anything, exit immediately
-        } else if (execvp_ignore_redirect(tokens[0], tokens, tokens_length) == -1) { // C. Execute the command
-            perror("execvp failed");
-            /*
-            When execvp() fails I must check if it was due to non-existing command,
-            if it was -> I'm exiting with 127 (command not found), 
-            otherwise just exiting with general error
-            Then let the PARENT handle the error, depending on the exit code
-            */
+        } else {
+            if (global_state.mode == SANDBOX) {
+                if (ptrace(PTRACE_TRACEME, 0, 0, 0) == -1) {
+                    perror("PTRACE_TRACEME failed");
+                    _exit(1);
+                }
+                kill(getpid(), SIGSTOP);
+            }
+            if (execvp_ignore_redirect(tokens[0], tokens, tokens_length) == -1) { // C. Execute the command
+                perror("execvp failed");
+                /*
+                When execvp() fails I must check if it was due to non-existing command,
+                if it was -> I'm exiting with 127 (command not found), 
+                otherwise just exiting with general error
+                Then let the PARENT handle the error, depending on the exit code
+                */
 
-            if (errno == ENOENT) {
-                // desired command wasn't found
-                _exit(127);
-            } else {
-                // general error
-                _exit(1);
+                if (errno == ENOENT) {
+                    // desired command wasn't found
+                    _exit(127);
+                } else {
+                    // general error
+                    _exit(1);
+                }
             }
         }
     } else {
@@ -764,8 +761,43 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
             close(pipefd[1]); 
 
             // Store the read end for the next iteration's input
-            *prev_pipe_read_fd = pipefd[0]; 
+            *prev_pipe_read_fd = pipefd[0];
+
         }
+        if (global_state.mode == SANDBOX) {
+                // run_tracer()
+                write_to_terminal("run_tracer\n");
+                
+                int tracee_status;
+                waitpid(*pid, &tracee_status, 0);
+
+                _exit(WEXITSTATUS(tracee_status));
+            }
+    }
+}
+
+void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last, bool is_single) {
+    *pid = fork(); // creating Tracer process, now Main process will wait for it to finish execution
+
+    if (*pid == -1) {
+        perror("Fork failed");
+        return;
+    }
+
+    if (IS_CHILD(*pid)) {
+        // TRACER
+
+        int tracee_pid;
+
+        write_to_terminal("Tracer\n");
+        // Will execute the command, inspect it and wait for it to finish execution internally
+        execute_custom_command(
+            tokens, tokens_length, execution_result, 
+            &tracee_pid, prev_pipe_read_fd, is_last, is_single
+        );
+    } else {
+        // MAIN PROCESS
+        return;
     }
 }
 
@@ -790,11 +822,20 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
         int pid;
         int prev_pipe_read_fd = STDIN_FILENO;
 
-        execute_custom_command(
-            tokens, tokens_length, execution_result, 
-            &pid, &prev_pipe_read_fd, 
-            true, IS_SINGLE_COMMAND
-        );
+        if (global_state.mode == SANDBOX) {
+            trace_custom_command(
+                tokens, tokens_length, execution_result, 
+                &pid, &prev_pipe_read_fd, 
+                true, IS_SINGLE_COMMAND
+            );
+        } else{
+            execute_custom_command(
+                tokens, tokens_length, execution_result, 
+                &pid, &prev_pipe_read_fd, 
+                true, IS_SINGLE_COMMAND
+            );
+        }
+        
 
         wait_child_finish(pid);
     }
