@@ -350,11 +350,13 @@ u_int32_t count_tokens(char* command, char separator) {
     return tokens + 1;
 }
 
+#define min(a, b) ((a < b)?a:b)
+
 // Will return list of tokens after separating the string by the separator character
 // Preserves initial string in it's original state
-Token_t* tokenize(char* command, u_int32_t* tokens_len, const char separator) {
+Token_t* tokenize_limit(char* command, u_int32_t* tokens_len, const char separator, u_int32_t limit) {
     // returns tokens of the command (all words, separated by space)
-    u_int32_t tokens_length = count_tokens(command, separator);
+    u_int32_t tokens_length = min(count_tokens(command, separator), limit);
     Token_t* tokens = (Token_t*)malloc((tokens_length + 1) * sizeof(Token_t));
     u_int32_t command_len = strlen(command);
     const char sep[] = {separator, '\0'};
@@ -365,7 +367,7 @@ Token_t* tokenize(char* command, u_int32_t* tokens_len, const char separator) {
     zero_ids[id++] = strlen(token);
     u_int32_t i = 0;
 
-    while (token != NULL) {
+    while (token != NULL && i < limit) {
         tokens[i] = (Token_t)malloc(strlen(token) * sizeof(char));
         strcpy(tokens[i], token);
 
@@ -389,6 +391,11 @@ Token_t* tokenize(char* command, u_int32_t* tokens_len, const char separator) {
 
     return tokens;
 }
+
+Token_t* tokenize(char* command, u_int32_t* tokens_len, const char separator) {
+    return tokenize_limit(command, tokens_len, separator, __UINT32_MAX__);
+}
+
 
 Token_t nth_token(char* string, char separator, u_int32_t n) {
     u_int32_t i = 0;
@@ -420,10 +427,10 @@ Token_t* read_rules_file(Token_t filename) {
     u_int32_t rules_len = 0;
     FILE* rules_file = fopen(filename, "r");
 
-    //if (rules_file == NULL) {
-    //    print_execution_error();
-    //    return NULL;
-    //}
+    if (rules_file == NULL) {
+        print_execution_error();
+        return NULL;
+    }
 
     u_int32_t arguments_number = 0;
     char* arguments[] = {NULL, NULL, NULL, NULL, NULL, NULL};
@@ -820,49 +827,33 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
     // TODO: complete this part with determining if the command is a sandbox or not, update 'tokenize' if needed
 
     //printf("%d\n", strcmp(nth_token(raw_command, ' ', 0), cmd_handler_map[cmd_handler_map_size - 1].cmd));
-    if (0 && memcmp(raw_command, cmd_handler_map[cmd_handler_map_size - 1].cmd, strlen(cmd_handler_map[cmd_handler_map_size - 1].cmd)) == 0) {
+    u_int32_t len;
+    char* new_raw_command = raw_command;
+    Token_t* tokens = tokenize_limit(raw_command, &len, ' ', 2);
+    if (strcmp(tokens[0], cmd_handler_map[cmd_handler_map_size - 1].cmd) == 0) {
         // first instruction is a "sandbox"
-        u_int32_t len;
-        //u_int32_t second_space_index = (u_int32_t)(strchr(raw_command + strlen(cmd_handler_map[cmd_handler_map_size - 1].cmd + 1), ' ') + 1 - raw_command);
-        //raw_command[second_space_index] = '\0';
-        //u_int32_t second_space_index = (u_int32_t)(find_nth_char(raw_command, ' ', 2) - raw_command);
-        char* second_space = find_nth_char(raw_command, ' ', 2);
-        Token_t* tokens;
-        char* new_raw_command = NULL;
-        if (*second_space == '\0') {
-            tokens = tokenize(raw_command, &len, ' ');
-            raw_command[strlen(raw_command)] = ' ';
-            new_raw_command = raw_command;
-        }
-        else {
-            *second_space = '\0';
-            tokens = tokenize(raw_command, &len, ' ');
-            new_raw_command = raw_command + strlen(raw_command) + 1;
-        }
+
+        new_raw_command = raw_command + strlen(tokens[0]) + strlen(tokens[1]) + 2;
 
         handle_buildin_sandbox(tokens, len);
-
-        printf("Sandbox found, new raw command: %s\n", new_raw_command);
-
-        commands = tokenize(new_raw_command, &num_cmds, '|');
-
-        exit(0);
     }
 
-    commands = tokenize(raw_command, &num_cmds, '|');
+    clean_tokens(tokens, len);
+    len = 0;
+    commands = tokenize(new_raw_command, &num_cmds, '|');
     u_int32_t i;
     // prev_pipe_read_fd holds the file descriptor for the read end of the pipe 
     // that the current command (i) should read its input from.
     // It is initialized to STDIN_FILENO (0) for the first command.
     int prev_pipe_read_fd = STDIN_FILENO;
     
-    u_int32_t len;
+    len = 0;
 
     if (num_cmds == 1) {
         // it's a single command
-        execute_single_command(raw_command, result);
+        execute_single_command(new_raw_command, result);
         puts("Cleaninig tokens");
-        printf("%u, %u", commands[0], raw_command);
+        printf("%u, %u", commands[0], new_raw_command);
         clean_tokens(commands, num_cmds);
         return result;
     }
