@@ -307,6 +307,7 @@ void clean_environment(){
     }
 }
 
+// Will set rules for the syscall by provided name
 void set_rules_for_syscall_name(char* name, char** arguments, u_int32_t arguments_length) {
     u_int32_t ids[] = {0, 1, 2, 9, 22, 24, 32, 56, 57, 59, 83, 90};
     const char* names[] = {"read", "write", "open", "mmap", "pipe", "sched_yield", "dup", "clone", "fork", "execve", "mkdir", "chmod"};
@@ -349,27 +350,42 @@ u_int32_t count_tokens(char* command, char separator) {
     return tokens + 1;
 }
 
+// Will return list of tokens after separating the string by the separator character
+// Preserves initial string in it's original state
 Token_t* tokenize(char* command, u_int32_t* tokens_len, const char separator) {
     // returns tokens of the command (all words, separated by space)
     u_int32_t tokens_length = count_tokens(command, separator);
     Token_t* tokens = (Token_t*)malloc((tokens_length + 1) * sizeof(Token_t));
+    u_int32_t command_len = strlen(command);
     const char sep[] = {separator, '\0'};
+    u_int32_t id = 0;
+    u_int32_t* zero_ids = (u_int32_t*)malloc(tokens_length * sizeof(u_int32_t));
 
     Token_t token = strtok(command, sep);
+    zero_ids[id++] = strlen(token);
     u_int32_t i = 0;
 
     while (token != NULL) {
-        //tokens[i] = token;
         tokens[i] = (Token_t)malloc(strlen(token) * sizeof(char));
         strcpy(tokens[i], token);
 
         token = strtok(NULL, sep);
+        if (token != NULL) {
+            zero_ids[id] = zero_ids[id - 1] + strlen(token) + 1;
+            id++;
+        }
         i++;
+    }
+
+    // return separators on their respective places
+    for (int i = 0; i < id && zero_ids[i] < command_len; i++) {
+        command[zero_ids[i]] = separator;
     }
 
     //printf("%s, %s, %s\n", tokens[0], tokens[1], tokens[2]);
     *tokens_len = tokens_length;
     tokens[tokens_length] = NULL;
+    free(zero_ids);
 
     return tokens;
 }
@@ -403,6 +419,11 @@ Token_t* read_rules_file(Token_t filename) {
     Token_t* rules = NULL;
     u_int32_t rules_len = 0;
     FILE* rules_file = fopen(filename, "r");
+
+    //if (rules_file == NULL) {
+    //    print_execution_error();
+    //    return NULL;
+    //}
 
     u_int32_t arguments_number = 0;
     char* arguments[] = {NULL, NULL, NULL, NULL, NULL, NULL};
@@ -497,6 +518,7 @@ char* read_command_from_terminal() {
         processed_length--;
     }
 
+    puts(processed_raw_command);
     processed_raw_command[processed_length] = '\0';
 
     free(raw_command);
@@ -570,6 +592,7 @@ void handle_buildin_sandbox(Token_t* tokens, u_int32_t tokens_leng) {
     puts("Executing sandbox");
     read_rules_file(tokens[1]);
     
+/*
     puts("Rules for write:");
     char** rules = Syscall_rules.write;
     for (int i = 0; rules[i] != NULL; i++)
@@ -584,7 +607,7 @@ void handle_buildin_sandbox(Token_t* tokens, u_int32_t tokens_leng) {
     rules = Syscall_rules.open;
     for (int i = 0; rules[i] != NULL; i++)
         printf("%s ", rules[i]);
-
+*/
     //exit(0);
 }
 
@@ -768,6 +791,17 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
     return execution_result;
 }
 
+char* find_nth_char(char* string, char entry, u_int32_t n) {
+    u_int32_t i = 0;
+    u_int32_t count = 0;
+
+    for (i = 0; string[i] != '\0'; i++){
+        if (i == entry) count++;
+        if (count == n) return string + i;
+    }
+    return string + i;
+}
+
 /*                                                                                                       
  ▄▄▄▄▄▄▄▄  ▄▄    ▄▄  ▄▄        ▄▄               ▄▄▄▄▄▄     ▄▄▄▄▄▄   ▄▄▄▄▄▄    ▄▄         ▄▄▄▄▄▄   ▄▄▄   ▄▄  ▄▄▄▄▄▄▄▄ 
  ██▀▀▀▀▀▀  ██    ██  ██        ██               ██▀▀▀▀█▄   ▀▀██▀▀   ██▀▀▀▀█▄  ██         ▀▀██▀▀   ███   ██  ██▀▀▀▀▀▀ 
@@ -781,14 +815,49 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
 // Executes full pipeline of commands (series of commands, connected by pipes '|')
 CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExecutionResult_t* result) {
     u_int32_t num_cmds;
-    Token_t* commands = tokenize(raw_command, &num_cmds, '|');
+    Token_t* commands;
 
+    // TODO: complete this part with determining if the command is a sandbox or not, update 'tokenize' if needed
+
+    //printf("%d\n", strcmp(nth_token(raw_command, ' ', 0), cmd_handler_map[cmd_handler_map_size - 1].cmd));
+    if (0 && memcmp(raw_command, cmd_handler_map[cmd_handler_map_size - 1].cmd, strlen(cmd_handler_map[cmd_handler_map_size - 1].cmd)) == 0) {
+        // first instruction is a "sandbox"
+        u_int32_t len;
+        //u_int32_t second_space_index = (u_int32_t)(strchr(raw_command + strlen(cmd_handler_map[cmd_handler_map_size - 1].cmd + 1), ' ') + 1 - raw_command);
+        //raw_command[second_space_index] = '\0';
+        //u_int32_t second_space_index = (u_int32_t)(find_nth_char(raw_command, ' ', 2) - raw_command);
+        char* second_space = find_nth_char(raw_command, ' ', 2);
+        Token_t* tokens;
+        char* new_raw_command = NULL;
+        if (*second_space == '\0') {
+            tokens = tokenize(raw_command, &len, ' ');
+            raw_command[strlen(raw_command)] = ' ';
+            new_raw_command = raw_command;
+        }
+        else {
+            *second_space = '\0';
+            tokens = tokenize(raw_command, &len, ' ');
+            new_raw_command = raw_command + strlen(raw_command) + 1;
+        }
+
+        handle_buildin_sandbox(tokens, len);
+
+        printf("Sandbox found, new raw command: %s\n", new_raw_command);
+
+        commands = tokenize(new_raw_command, &num_cmds, '|');
+
+        exit(0);
+    }
+
+    commands = tokenize(raw_command, &num_cmds, '|');
     u_int32_t i;
     // prev_pipe_read_fd holds the file descriptor for the read end of the pipe 
     // that the current command (i) should read its input from.
     // It is initialized to STDIN_FILENO (0) for the first command.
     int prev_pipe_read_fd = STDIN_FILENO;
     
+    u_int32_t len;
+
     if (num_cmds == 1) {
         // it's a single command
         execute_single_command(raw_command, result);
@@ -797,7 +866,9 @@ CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExe
         clean_tokens(commands, num_cmds);
         return result;
     }
+
     // it's a pipeline of commands
+    
     pid_t pids[num_cmds]; // To store all child PIDs for later waiting
 
     for (i = 0; i < num_cmds; i++) {
