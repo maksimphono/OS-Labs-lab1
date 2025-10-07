@@ -356,6 +356,7 @@ u_int32_t count_tokens(char* command, char separator) {
 // Preserves initial string in it's original state
 Token_t* tokenize_limit(char* command, u_int32_t* tokens_len, const char separator, u_int32_t limit) {
     // returns tokens of the command (all words, separated by space)
+    if (strlen(command) == 0) return NULL;
     u_int32_t tokens_length = min(count_tokens(command, separator), limit);
     Token_t* tokens = (Token_t*)malloc((tokens_length + 1) * sizeof(Token_t));
     u_int32_t command_len = strlen(command);
@@ -525,8 +526,8 @@ char* read_command_from_terminal() {
         processed_length--;
     }
 
-    puts(processed_raw_command);
     processed_raw_command[processed_length] = '\0';
+    printf("Read command: %s\n", processed_raw_command);
 
     free(raw_command);
 
@@ -820,40 +821,42 @@ char* find_nth_char(char* string, char entry, u_int32_t n) {
 */
 
 // Executes full pipeline of commands (series of commands, connected by pipes '|')
-CommandExecutionResult_t* execute_commands_worflow(char* raw_command, CommandExecutionResult_t* result) {
+CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandExecutionResult_t* result) {
     u_int32_t num_cmds;
     Token_t* commands;
-
-    // TODO: complete this part with determining if the command is a sandbox or not, update 'tokenize' if needed
-
-    //printf("%d\n", strcmp(nth_token(raw_command, ' ', 0), cmd_handler_map[cmd_handler_map_size - 1].cmd));
+    u_int32_t i;
     u_int32_t len;
-    char* new_raw_command = raw_command;
+    char* raw_command = _raw_command;
+
     Token_t* tokens = tokenize_limit(raw_command, &len, ' ', 2);
     if (strcmp(tokens[0], cmd_handler_map[cmd_handler_map_size - 1].cmd) == 0) {
         // first instruction is a "sandbox"
 
-        new_raw_command = raw_command + strlen(tokens[0]) + strlen(tokens[1]) + 2;
+        if (len < 2) {
+            print_invalid_syntax();
+            clean_tokens(tokens, len);
+            return result;
+        }
+        raw_command = _raw_command + strlen(tokens[0]) + strlen(tokens[1]) + 2;
 
         handle_buildin_sandbox(tokens, len);
     }
 
     clean_tokens(tokens, len);
     len = 0;
-    commands = tokenize(new_raw_command, &num_cmds, '|');
-    u_int32_t i;
+    commands = tokenize(raw_command, &num_cmds, '|');
     // prev_pipe_read_fd holds the file descriptor for the read end of the pipe 
     // that the current command (i) should read its input from.
     // It is initialized to STDIN_FILENO (0) for the first command.
     int prev_pipe_read_fd = STDIN_FILENO;
     
-    len = 0;
+    if (num_cmds == 0 || commands == NULL) return result;
 
     if (num_cmds == 1) {
         // it's a single command
-        execute_single_command(new_raw_command, result);
+        execute_single_command(raw_command, result);
         puts("Cleaninig tokens");
-        printf("%u, %u", commands[0], new_raw_command);
+        printf("%u, %u", commands[0], raw_command);
         clean_tokens(commands, num_cmds);
         return result;
     }
