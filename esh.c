@@ -435,18 +435,23 @@ Token_t* read_rules_file(Token_t filename) {
 
     u_int32_t arguments_number = 0;
     char* arguments[] = {NULL, NULL, NULL, NULL, NULL, NULL};
-    char* line;
+    char* line = NULL;
     size_t line_length = 0;
     const char* line_pattern = "^deny:\\w+\\s+";
     const char* arg_pattern = "arg\\d+=[^\\s]+";
-    ssize_t bytes_read = getline(&line, &line_length, rules_file);
+    ssize_t bytes_read = 0;
 
     while (bytes_read != EOF) {
+        bytes_read = getline(&line, &line_length, rules_file);
+        if (bytes_read == EOF) {
+            break;
+        }
         line[bytes_read - 1] = '\0';
         check_regex(line, line_pattern);
 
         u_int32_t tokens_length = 0;
         Token_t* tokens = tokenize(nth_token(line, ':', 1), &tokens_length, ' ');
+
         char* syscall_name = tokens[0];
         char** raw_arguments = tokens + 1;
         arguments_number = 0;
@@ -467,12 +472,11 @@ Token_t* read_rules_file(Token_t filename) {
         }
 
         set_rules_for_syscall_name(syscall_name, arguments, arguments_number);
-
-        free(line);
+        
         clean_tokens(tokens, tokens_length);
-        bytes_read = getline(&line, &line_length, rules_file);
     }
 
+    free(line);
     //if (line != NULL) free(line);
 
     fclose(rules_file);
