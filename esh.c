@@ -130,6 +130,23 @@ char*** get_rules_for_syscall_id(u_int32_t id){
     }
     return NULL;
 }
+const char* get_name_for_syscall_id(u_int32_t id){
+    switch(id) {
+    case 0:  return "read";
+    case 1:  return "write";
+    case 2:  return "open";
+    case 9:  return "mmap"; 
+    case 22: return "pipe";
+    case 24: return "sched_yield";
+    case 32: return "dup";
+    case 56: return "clone";
+    case 57: return "fork";
+    case 59: return "execve";
+    case 83: return "mkdir";
+    case 90: return "chmod";
+    }
+    return NULL;
+}
 
 typedef char* Token_t;
 
@@ -214,9 +231,6 @@ void wait_child_finish(int pid) {
         if (exit_code != 0) {
             printf("  -> Child %d exited with Code: %d\n", pid, exit_code);
             switch (exit_code) {
-            case BLOCKED_SYSCALL:
-                print_blocked_syscall("read", 0);
-                break;
             case 127:
                 print_command_not_found();
                 break;
@@ -668,7 +682,6 @@ void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandEx
 Trace_result run_tracer(pid_t pid) {
     int status;
     bool in_syscall = false; // 0=waiting for entry, 1=waiting for exit
-    bool syscall_was_blocked = false;
 
     // Wait for the child to stop (first stop is right after PTRACE_TRACEME)
     if (waitpid(pid, &status, 0) == -1) {
@@ -699,17 +712,25 @@ Trace_result run_tracer(pid_t pid) {
             if (get_rules_for_syscall_id(syscall_num) != NULL && 
                 *get_rules_for_syscall_id(syscall_num) != NULL
             ){
-                fprintf(stderr, "\n[TRACE %d] Read syscall, terminating\n", pid);
+                print_blocked_syscall(get_name_for_syscall_id(syscall_num), 0);
+                //fprintf(stderr, "\n[TRACE %d] syscall %ld, terminating\n", pid, syscall_num);
                 regs.orig_rax = 231;
                 regs.rdi = 1;
 
-                syscall_was_blocked = true;
                 if (ptrace(PTRACE_SETREGS, pid, 0, &regs) == -1) {
                     perror("PTRACE_SETREGS failed during exit_group substitution");
                     return UNKNOWN_ERROR;
                 }
-            }
+
+                if (ptrace(PTRACE_CONT, pid, 0, 0) == -1) {
+                    perror("PTRACE_CONT failed after exit_group substitution");
+                    return 1;
+                }
                 
+                // 5. Immediately exit the tracing loop. 
+                // The cleanup (waitpid) will be handled by the caller function (execute_traced_command_in_pipeline).
+                return BLOCKED_SYSCALL;
+            }
                 //fprintf(stderr, "\n[TRACE %d] Entry: %ld (%ld)", pid, syscall_num, *get_rules_for_syscall_id(syscall_num));
 
             in_syscall = true; // Now we are waiting for the exit
@@ -718,7 +739,7 @@ Trace_result run_tracer(pid_t pid) {
         else {
             long return_value = regs.rax; // Return value is stored in rax (x86_64)
 
-            fprintf(stderr, " -> Ret: %ld", return_value);
+            //fprintf(stderr, " -> Ret: %ld", return_value);
             
             in_syscall = false; // Now we are waiting for the next entry
         }
@@ -746,10 +767,8 @@ Trace_result run_tracer(pid_t pid) {
         }
     }
 
-    fprintf(stderr, "\n[TRACE] Exiting the trace gracefully. Blocked: %d\n", syscall_was_blocked);
+    fprintf(stderr, "\n[TRACE] Exiting the trace gracefully. \n");
     // If we exit the while loorfp cleanly, return 0
-    if (syscall_was_blocked) return BLOCKED_SYSCALL;
-
     return SUCCESS;
 }
 
@@ -874,10 +893,10 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
             int tracee_status;
             waitpid(*pid, &tracee_status, 0);
 
-            fprintf(stderr, "Tracer returned: %d\n", tracer_result);
             if (tracer_result != SUCCESS) {
                 if (tracer_result == BLOCKED_SYSCALL) {
                     fprintf(stderr, "Syscall was blocked by tracer!\n");
+                    _exit(SUCCESS);
                 }
                 _exit(tracer_result);
             }
@@ -897,7 +916,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
                 _exit(1); 
             }
         }
-        _exit(0);
+        //_exit(0);
     }
 }
 
