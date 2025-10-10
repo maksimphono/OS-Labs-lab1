@@ -73,6 +73,7 @@ void print_blocked_syscall(char* syscall_name, int count, ...) {
 
 //#define NUMBER_OF_SYSCALLS 12
 typedef enum {NORMAL, SANDBOX} Mode;
+typedef enum {SUCCESS, UNKNOWN_ERROR, BLOCKED_SYSCALL} Trace_result;
 
 typedef unsigned long long reg_t; // data type to store value, read from 64-bit registers
 struct {
@@ -127,6 +128,7 @@ char*** get_rules_for_syscall_id(u_int32_t id){
     case 83: return &Syscall_rules.mkdir;
     case 90: return &Syscall_rules.chmod;
     }
+    return NULL;
 }
 
 typedef char* Token_t;
@@ -212,6 +214,9 @@ void wait_child_finish(int pid) {
         if (exit_code != 0) {
             printf("  -> Child %d exited with Code: %d\n", pid, exit_code);
             switch (exit_code) {
+            case BLOCKED_SYSCALL:
+                print_blocked_syscall("read", 0);
+                break;
             case 127:
                 print_command_not_found();
                 break;
@@ -492,6 +497,7 @@ Token_t* read_rules_file(Token_t filename) {
     fclose(rules_file);
 }
 
+// TODO: add pattern cheking for expreassion like "echo 1 > | a.txt"
 char* read_command_from_terminal() {
     char* raw_command = NULL;
     char* processed_raw_command = NULL;
@@ -659,20 +665,21 @@ void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandEx
 }
 
 // TODO: make this method detect and block undesired syscalls ; refactor this
-int run_tracer(pid_t pid) {
+Trace_result run_tracer(pid_t pid) {
     int status;
     bool in_syscall = false; // 0=waiting for entry, 1=waiting for exit
+    bool syscall_was_blocked = false;
 
     // Wait for the child to stop (first stop is right after PTRACE_TRACEME)
     if (waitpid(pid, &status, 0) == -1) {
         perror("tracer initial waitpid failed");
-        return 1;
+        return UNKNOWN_ERROR;
     }
 
     // PTRACE_SETOPTIONS ensures we stop twice per syscall (entry and exit)
     if (ptrace(PTRACE_SETOPTIONS, pid, 0, PTRACE_O_TRACESYSGOOD) == -1) {
         perror("PTRACE_SETOPTIONS failed");
-        return 1;
+        return UNKNOWN_ERROR;
     }
 
     while (WIFSTOPPED(status)) {
@@ -681,7 +688,7 @@ int run_tracer(pid_t pid) {
         // 1. Get the current register values
         if (ptrace(PTRACE_GETREGS, pid, 0, &regs) == -1) {
             perror("PTRACE_GETREGS failed");
-            return 1;
+            return UNKNOWN_ERROR;
         }
 
         // --- Syscall Entry (The first stop) ---
@@ -689,7 +696,21 @@ int run_tracer(pid_t pid) {
             reg_t syscall_num = regs.orig_rax; // Syscall number is stored in orig_rax (x86_64)
 
             // Print to stderr or /dev/tty to bypass pipeline redirection
-            fprintf(stderr, "\n[TRACE %d] Entry: %ld", pid, syscall_num);
+            if (get_rules_for_syscall_id(syscall_num) != NULL && 
+                *get_rules_for_syscall_id(syscall_num) != NULL
+            ){
+                fprintf(stderr, "\n[TRACE %d] Read syscall, terminating\n", pid);
+                regs.orig_rax = 231;
+                regs.rdi = 1;
+
+                syscall_was_blocked = true;
+                if (ptrace(PTRACE_SETREGS, pid, 0, &regs) == -1) {
+                    perror("PTRACE_SETREGS failed during exit_group substitution");
+                    return UNKNOWN_ERROR;
+                }
+            }
+                
+                //fprintf(stderr, "\n[TRACE %d] Entry: %ld (%ld)", pid, syscall_num, *get_rules_for_syscall_id(syscall_num));
 
             in_syscall = true; // Now we are waiting for the exit
         } 
@@ -715,7 +736,7 @@ int run_tracer(pid_t pid) {
         if (waitpid(pid, &status, 0) == -1) {
             // A waitpid failure is a critical tracing error
             perror("tracer subsequent waitpid failed");
-            return 1;
+            return UNKNOWN_ERROR;
         }
 
         // If the child terminated, exit the tracing loop
@@ -724,10 +745,12 @@ int run_tracer(pid_t pid) {
             break;
         }
     }
-    
-    fprintf(stderr, "\n[TRACE] Exiting the trace gracefully.\n");
+
+    fprintf(stderr, "\n[TRACE] Exiting the trace gracefully. Blocked: %d\n", syscall_was_blocked);
     // If we exit the while loorfp cleanly, return 0
-    return 0;
+    if (syscall_was_blocked) return BLOCKED_SYSCALL;
+
+    return SUCCESS;
 }
 
 // Executes custom (non-buildin) command from executable file
@@ -846,12 +869,16 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         if (global_state.mode == SANDBOX) {
             // TODO: refactor this logic, make it more reusable, test
 
-            int tracer_result = run_tracer(*pid);
+            Trace_result tracer_result = run_tracer(*pid);
 
             int tracee_status;
             waitpid(*pid, &tracee_status, 0);
 
-            if (tracer_result != 0) {
+            fprintf(stderr, "Tracer returned: %d\n", tracer_result);
+            if (tracer_result != SUCCESS) {
+                if (tracer_result == BLOCKED_SYSCALL) {
+                    fprintf(stderr, "Syscall was blocked by tracer!\n");
+                }
                 _exit(tracer_result);
             }
             if (WIFEXITED(tracee_status)) {
@@ -897,7 +924,6 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
         _exit(0);
     } else {
         // MAIN PROCESS
-        fflush(stdout);
         return;
     }
 }
