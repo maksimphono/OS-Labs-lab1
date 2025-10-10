@@ -86,6 +86,8 @@ struct {
     NORMAL
 };
 
+// TODO: reduce usage of global state, manipulate logic with arguments
+
 typedef struct {
     bool global_error;
     int exit_code;
@@ -678,6 +680,16 @@ void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandEx
     handler(tokens, tokens_length);
 }
 
+bool check_rules(struct user_regs_struct regs){
+    reg_t syscall_num = regs.orig_rax; // Syscall number is stored in orig_rax (x86_64)
+    reg_t arguments[] = {regs.rdi};
+
+            // Print to stderr or /dev/tty to bypass pipeline redirection
+    if (get_rules_for_syscall_id(syscall_num) != NULL && 
+        *get_rules_for_syscall_id(syscall_num) != NULL
+    ) return true;
+}
+
 // TODO: make this method detect and block undesired syscalls ; refactor this
 Trace_result run_tracer(pid_t pid) {
     int status;
@@ -712,8 +724,15 @@ Trace_result run_tracer(pid_t pid) {
             if (get_rules_for_syscall_id(syscall_num) != NULL && 
                 *get_rules_for_syscall_id(syscall_num) != NULL
             ){
-                print_blocked_syscall(get_name_for_syscall_id(syscall_num), 0);
-                //fprintf(stderr, "\n[TRACE %d] syscall %ld, terminating\n", pid, syscall_num);
+        
+                // TODO: read full string of characters from child's memory using this technique:
+                char c = ptrace(PTRACE_PEEKDATA, pid, regs.rsi, 0);
+                if (c == -1) {
+                    perror("PTRACE_PEEKDATA error");
+                    return UNKNOWN_ERROR;
+                }
+
+                fprintf(stdout, "\n[TRACE %d] syscall %s (%c)\n", pid, get_name_for_syscall_id(syscall_num), c);
                 regs.orig_rax = 231;
                 regs.rdi = 1;
 
