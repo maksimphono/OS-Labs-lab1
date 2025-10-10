@@ -73,6 +73,8 @@ void print_blocked_syscall(char* syscall_name, int count, ...) {
 
 //#define NUMBER_OF_SYSCALLS 12
 typedef enum {NORMAL, SANDBOX} Mode;
+
+typedef unsigned long long reg_t; // data type to store value, read from 64-bit registers
 struct {
     char* current_path;
     bool EXIT_GRACEFULLY;
@@ -659,7 +661,7 @@ void execute_buildin_command(Token_t* tokens, u_int32_t tokens_length, CommandEx
 // TODO: make this method detect and block undesired syscalls ; refactor this
 int run_tracer(pid_t pid) {
     int status;
-    int in_syscall = 0; // 0=waiting for entry, 1=waiting for exit
+    bool in_syscall = false; // 0=waiting for entry, 1=waiting for exit
 
     // Wait for the child to stop (first stop is right after PTRACE_TRACEME)
     if (waitpid(pid, &status, 0) == -1) {
@@ -683,13 +685,13 @@ int run_tracer(pid_t pid) {
         }
 
         // --- Syscall Entry (The first stop) ---
-        if (WSTOPSIG(status) & 0x80 || in_syscall == 0) {
-            long syscall_num = regs.orig_rax; // Syscall number is stored in orig_rax (x86_64)
+        if (WSTOPSIG(status) & 0x80 || !in_syscall) {
+            reg_t syscall_num = regs.orig_rax; // Syscall number is stored in orig_rax (x86_64)
 
             // Print to stderr or /dev/tty to bypass pipeline redirection
             fprintf(stderr, "\n[TRACE %d] Entry: %ld", pid, syscall_num);
 
-            in_syscall = 1; // Now we are waiting for the exit
+            in_syscall = true; // Now we are waiting for the exit
         } 
         // --- Syscall Exit (The second stop) ---
         else {
@@ -697,7 +699,7 @@ int run_tracer(pid_t pid) {
 
             fprintf(stderr, " -> Ret: %ld", return_value);
             
-            in_syscall = 0; // Now we are waiting for the next entry
+            in_syscall = false; // Now we are waiting for the next entry
         }
         
         // Resume execution and wait for the next syscall stop
@@ -723,7 +725,8 @@ int run_tracer(pid_t pid) {
         }
     }
     
-    // If we exit the while loop cleanly, return 0
+    fprintf(stderr, "\n[TRACE] Exiting the trace gracefully.\n");
+    // If we exit the while loorfp cleanly, return 0
     return 0;
 }
 
@@ -857,7 +860,11 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
             } else if (WIFSIGNALED(tracee_status)) {
                  // Tracee was terminated by a signal S. Exit with 128 + S.
                  // This ensures the weird 212 status is replaced by a standard signal status.
-                _exit(128 + WTERMSIG(tracee_status)); 
+                if (tracer_result == 0) {
+                    _exit(0); // most likely success
+                } else{
+                    _exit(128 + WTERMSIG(tracee_status)); // program actually was terminated by a signal
+                }
             } else {
                  // Fallback for unexpected status (e.g., still stopped).
                 _exit(1); 
