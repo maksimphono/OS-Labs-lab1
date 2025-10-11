@@ -75,6 +75,8 @@ void print_blocked_syscall(char* syscall_name, int count, ...) {
 typedef enum {NORMAL, SANDBOX} Mode;
 typedef enum {SUCCESS, UNKNOWN_ERROR, BLOCKED_SYSCALL} Trace_result;
 
+typedef enum {NONE_TYPE, STRING_TYPE = 1, NUMBER_TYPE, ADDRESS_TYPE, OTHER_TYPE} Syscall_arg_type;
+
 typedef unsigned long long reg_t; // data type to store value, read from 64-bit registers
 struct {
     char* current_path;
@@ -148,6 +150,52 @@ const char* get_name_for_syscall_id(u_int32_t id){
     case 90: return "chmod";
     }
     return NULL;
+}
+
+struct  {
+    Syscall_arg_type read[6];
+    Syscall_arg_type write[6];
+    Syscall_arg_type open[6];
+    Syscall_arg_type mmap[6];
+    Syscall_arg_type pipe[6];
+    Syscall_arg_type sched_yield[6];
+    Syscall_arg_type dup[6];
+    Syscall_arg_type clone[6];
+    Syscall_arg_type fork[6];
+    Syscall_arg_type execve[6];
+    Syscall_arg_type mkdir[6];
+    Syscall_arg_type chmod[6];
+} Syscall_arg_types_LUT = \
+{
+    /* read         */ {NUMBER_TYPE, ADDRESS_TYPE, OTHER_TYPE, OTHER_TYPE, NONE_TYPE, OTHER_TYPE}, 
+    /* write        */ {STRING_TYPE, NUMBER_TYPE, ADDRESS_TYPE, NONE_TYPE, NONE_TYPE, OTHER_TYPE},
+    /* open         */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
+    /* mmap         */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
+    /* pipe         */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
+    /* sched_yield  */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
+    /* dup          */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
+    /* clone        */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
+    /* fork         */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
+    /* execve       */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
+    /* mkdir        */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
+    /* chmod        */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE}
+};
+
+const Syscall_arg_type* get_syscall_argument_types(reg_t syscall_num) {
+    switch(syscall_num) {
+    case 0:  return Syscall_arg_types_LUT.read;
+    case 1:  return Syscall_arg_types_LUT.write;
+    case 2:  return Syscall_arg_types_LUT.open;
+    case 9:  return Syscall_arg_types_LUT.mmap;
+    case 22: return Syscall_arg_types_LUT.pipe;
+    case 24: return Syscall_arg_types_LUT.sched_yield;
+    case 32: return Syscall_arg_types_LUT.dup;
+    case 56: return Syscall_arg_types_LUT.clone;
+    case 57: return Syscall_arg_types_LUT.fork;
+    case 59: return Syscall_arg_types_LUT.execve;
+    case 83: return Syscall_arg_types_LUT.mkdir;
+    case 90: return Syscall_arg_types_LUT.chmod;
+    }
 }
 
 typedef char* Token_t;
@@ -454,6 +502,10 @@ void clean_tokens(Token_t* tokens, u_int32_t tokens_length) {
     free(tokens);
 }
 
+char** get_blocked_syscall_arguments(reg_t syscall_num, struct user_regs_struct regs) {
+
+}
+
 Token_t* read_rules_file(Token_t filename) {
     Token_t* rules = NULL;
     u_int32_t rules_len = 0;
@@ -726,13 +778,19 @@ Trace_result run_tracer(pid_t pid) {
             ){
         
                 // TODO: read full string of characters from child's memory using this technique:
-                char c = ptrace(PTRACE_PEEKDATA, pid, regs.rsi, 0);
-                if (c == -1) {
-                    perror("PTRACE_PEEKDATA error");
-                    return UNKNOWN_ERROR;
+                //char c = ptrace(PTRACE_PEEKDATA, pid, regs.rsi + 2 *sizeof(char), 0);
+                //if (c == -1) {
+                //    perror("PTRACE_PEEKDATA error");
+                //    return UNKNOWN_ERROR;
+                //}
+
+                fprintf(stdout, "\n[TRACE %d] syscall %s\n", pid, get_name_for_syscall_id(syscall_num));
+
+                const Syscall_arg_type* types = get_syscall_argument_types(syscall_num);
+                for (int i = 0; i < 6; i++) {
+                    printf("Type: %d\n", types[i]);
                 }
 
-                fprintf(stdout, "\n[TRACE %d] syscall %s (%c)\n", pid, get_name_for_syscall_id(syscall_num), c);
                 regs.orig_rax = 231;
                 regs.rdi = 1;
 
