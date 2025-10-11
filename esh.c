@@ -167,18 +167,18 @@ struct  {
     Syscall_arg_type chmod[6];
 } Syscall_arg_types_LUT = \
 {
-    /* read         */ {NUMBER_TYPE, ADDRESS_TYPE, OTHER_TYPE, OTHER_TYPE, NONE_TYPE, OTHER_TYPE}, 
-    /* write        */ {STRING_TYPE, NUMBER_TYPE, ADDRESS_TYPE, NONE_TYPE, NONE_TYPE, OTHER_TYPE},
-    /* open         */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
-    /* mmap         */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
-    /* pipe         */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
-    /* sched_yield  */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
-    /* dup          */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
-    /* clone        */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
-    /* fork         */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
-    /* execve       */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
-    /* mkdir        */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE},
-    /* chmod        */ {NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE,NONE_TYPE}
+    /* read         */ { NUMBER_TYPE  , STRING_TYPE  , ADDRESS_TYPE  , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     }, 
+    /* write        */ { STRING_TYPE  , NUMBER_TYPE  , ADDRESS_TYPE , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
+    /* open         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
+    /* mmap         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
+    /* pipe         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
+    /* sched_yield  */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
+    /* dup          */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
+    /* clone        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
+    /* fork         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
+    /* execve       */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
+    /* mkdir        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
+    /* chmod        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     }
 };
 
 const Syscall_arg_type* get_syscall_argument_types(reg_t syscall_num) {
@@ -502,8 +502,51 @@ void clean_tokens(Token_t* tokens, u_int32_t tokens_length) {
     free(tokens);
 }
 
-char** get_blocked_syscall_arguments(reg_t syscall_num, struct user_regs_struct regs) {
+void print_blocked_syscall_arguments(reg_t syscall_num, struct user_regs_struct regs) {
+    const Syscall_arg_type* types = get_syscall_argument_types(syscall_num);
+    const reg_t raw_arguments[6] = {regs.rdi, regs.rsi, regs.rdx, regs.r10, regs.r8, regs.r9};
+    char* str_arguments[6] = {};
+    char* buffer = (char*)malloc(21 * sizeof(char));
+    u_int8_t argument_num = 0;
+    u_int8_t i = 0;
 
+    //int pipefd[2];
+    //
+    //if (pipe(pipefd) == -1)
+    //    perror("pipe error in print_blocked_syscall_arguments");
+
+    //printf("print_blocked_syscall_arguments\n");
+    for (i = 0; raw_arguments[i] != NONE_TYPE && i < 6; i++) {
+        //printf("%d\n", types[i]);
+        argument_num++;
+        switch(types[i]) {
+        case NUMBER_TYPE: {
+            memset(buffer, 0, sizeof(buffer) / sizeof(char));
+            sprintf(buffer, "%u", raw_arguments[i]);
+            str_arguments[i] = (char*)malloc(100 * sizeof(char));
+            strcpy(str_arguments[i], buffer);
+            break;
+        }
+        case ADDRESS_TYPE:
+        case OTHER_TYPE:{
+            memset(buffer, 0, sizeof(buffer) / sizeof(char));
+            sprintf(buffer, "0x%x", raw_arguments[i]);
+            str_arguments[i] = (char*)malloc(strlen(buffer) * sizeof(char));
+            strcpy(str_arguments[i], buffer);
+            break;
+        }
+        //case OTHER_TYPE:printf("Argument %d is a other", i);break;
+        }
+    }
+    argument_num = i;
+
+    for (int i = 0; i < 6; i++) {
+        printf("Argument %d is: %s\n", i, str_arguments[i]);
+    }
+
+    fflush(stdout);
+
+    free(buffer);
 }
 
 Token_t* read_rules_file(Token_t filename) {
@@ -786,10 +829,7 @@ Trace_result run_tracer(pid_t pid) {
 
                 fprintf(stdout, "\n[TRACE %d] syscall %s\n", pid, get_name_for_syscall_id(syscall_num));
 
-                const Syscall_arg_type* types = get_syscall_argument_types(syscall_num);
-                for (int i = 0; i < 6; i++) {
-                    printf("Type: %d\n", types[i]);
-                }
+                print_blocked_syscall_arguments(syscall_num, regs);
 
                 regs.orig_rax = 231;
                 regs.rdi = 1;
