@@ -75,7 +75,18 @@ void print_blocked_syscall(char* syscall_name, int count, ...) {
 typedef enum {NORMAL, SANDBOX} Mode;
 typedef enum {SUCCESS, UNKNOWN_ERROR, BLOCKED_SYSCALL} Trace_result;
 
-typedef enum {NONE_TYPE, STRING_TYPE = 1, NUMBER_TYPE, ADDRESS_TYPE, OTHER_TYPE} Syscall_arg_type;
+typedef enum {
+    NONE_TYPE    = 0, 
+    INT_32_TYPE  = 1, 
+    UINT_32_TYPE = 2, 
+    INT_64_TYPE  = 3, 
+    UINT_64_TYPE = 4, 
+    STRING_TYPE     , 
+    ADDRESS_TYPE    , 
+    OTHER_TYPE
+} Syscall_arg_type;
+
+const u_int32_t SYSCALL_ARG_TYPES_LENGTH = 8;
 
 typedef unsigned long long reg_t; // data type to store value, read from 64-bit registers
 struct {
@@ -167,18 +178,18 @@ struct  {
     Syscall_arg_type chmod[6];
 } Syscall_arg_types_LUT = \
 {
-    /* read         */ { NUMBER_TYPE  , STRING_TYPE  , NUMBER_TYPE  , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     }, 
-    /* write        */ { NUMBER_TYPE  , STRING_TYPE  , NUMBER_TYPE  , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
-    /* open         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
-    /* mmap         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
-    /* pipe         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
-    /* sched_yield  */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
-    /* dup          */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
-    /* clone        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
-    /* fork         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
-    /* execve       */ { STRING_TYPE  , ADDRESS_TYPE , ADDRESS_TYPE , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
-    /* mkdir        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
-    /* chmod        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     }
+    /* read         */ { INT_32_TYPE  , STRING_TYPE  , UINT_64_TYPE , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     }, 
+    /* write        */ { INT_32_TYPE  , STRING_TYPE  , UINT_64_TYPE , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
+    /* open         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
+    /* mmap         */ { ADDRESS_TYPE , UINT_64_TYPE , INT_32_TYPE  , INT_32_TYPE  , INT_32_TYPE  , INT_32_TYPE   },
+    /* pipe         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
+    /* sched_yield  */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
+    /* dup          */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
+    /* clone        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
+    /* fork         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
+    /* execve       */ { STRING_TYPE  , ADDRESS_TYPE , ADDRESS_TYPE , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
+    /* mkdir        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
+    /* chmod        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     }
 };
 
 const Syscall_arg_type* get_syscall_argument_types(reg_t syscall_num) {
@@ -517,6 +528,8 @@ void print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
     char* str_arguments[6] = {};
     const u_int32_t DEFAULT_BUFER_LEN = 20;
     char* buffer = (char*)malloc((DEFAULT_BUFER_LEN + 1) * sizeof(char));
+    const char* syscall_args_print_formats[] = {NULL, "%d", "%u", "%lld", "%u", "\"%s\"", "0x%x", "0x%x"};
+
     u_int8_t buf_len = 0;
     u_int8_t argument_num = 0;
     u_int8_t i = 0;
@@ -531,15 +544,13 @@ void print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
         buf_len = 0;
         
         switch(types[i]) {
-        case NUMBER_TYPE: {
-            buf_len = sprintf(buffer, "%d", (int32_t)raw_arguments[i]);
-            str_arguments[i] = (char*)malloc((buf_len + 1) * sizeof(char));
-            strcpy(str_arguments[i], buffer);
-            break;
-        }
+        case INT_32_TYPE:
+        case UINT_32_TYPE:
+        case INT_64_TYPE:
+        case UINT_64_TYPE:
         case ADDRESS_TYPE:
         case OTHER_TYPE:{
-            buf_len = sprintf(buffer, "0x%x", raw_arguments[i]);
+            buf_len = sprintf(buffer, syscall_args_print_formats[types[i]], raw_arguments[i]);
             str_arguments[i] = (char*)malloc((buf_len + 1) * sizeof(char));
             strcpy(str_arguments[i], buffer);
             break;
@@ -566,9 +577,9 @@ void print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
             }
             buffer[buf_len] = '\0';
 
-            printf("\n%s\n", buffer);
-            str_arguments[i] = (char*)malloc((buf_len + 3) * sizeof(char));
-            sprintf(str_arguments[i], "\"%s\"", buffer);
+            //printf("\n%s\n", buffer);
+            str_arguments[i] = (char*)malloc((buf_len + 2 + 1) * sizeof(char));
+            sprintf(str_arguments[i], syscall_args_print_formats[types[i]], buffer);
             if (buf_len > DEFAULT_BUFER_LEN) buffer = (char*)realloc(buffer, (DEFAULT_BUFER_LEN + 1) * sizeof(char));
             break;
         }
