@@ -76,7 +76,7 @@ typedef enum {NORMAL, SANDBOX} Mode;
 typedef enum {SUCCESS, UNKNOWN_ERROR, BLOCKED_SYSCALL} Trace_result;
 
 typedef enum {
-    NONE_TYPE    = 0, 
+    ___NONE_TYPE = 0, 
     INT_32_TYPE  = 1, 
     UINT_32_TYPE = 2, 
     INT_64_TYPE  = 3, 
@@ -178,18 +178,18 @@ struct  {
     Syscall_arg_type chmod[6];
 } Syscall_arg_types_LUT = \
 {
-    /* read         */ { INT_32_TYPE  , STRING_TYPE  , UINT_64_TYPE , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     }, 
-    /* write        */ { INT_32_TYPE  , STRING_TYPE  , UINT_64_TYPE , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
-    /* open         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
+    /* read         */ { INT_32_TYPE  , STRING_TYPE  , UINT_64_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE  }, 
+    /* write        */ { INT_32_TYPE  , STRING_TYPE  , UINT_64_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE  },
+    /* open         */ { STRING_TYPE  , INT_32_TYPE  , UINT_32_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE  },
     /* mmap         */ { ADDRESS_TYPE , UINT_64_TYPE , INT_32_TYPE  , INT_32_TYPE  , INT_32_TYPE  , INT_32_TYPE   },
-    /* pipe         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
-    /* sched_yield  */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
-    /* dup          */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
-    /* clone        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
-    /* fork         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
-    /* execve       */ { STRING_TYPE  , ADDRESS_TYPE , ADDRESS_TYPE , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
-    /* mkdir        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     },
-    /* chmod        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE     }
+    /* pipe         */ { ADDRESS_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE  },
+    /* sched_yield  */ { ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE  },
+    /* dup          */ { INT_32_TYPE  , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE  },
+    /* clone        */ { ADDRESS_TYPE , ADDRESS_TYPE , INT_32_TYPE  , ADDRESS_TYPE , ___NONE_TYPE , ___NONE_TYPE  },
+    /* fork         */ { ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE  },
+    /* execve       */ { STRING_TYPE  , ADDRESS_TYPE , ADDRESS_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE  },
+    /* mkdir        */ { STRING_TYPE  , UINT_32_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE  },
+    /* chmod        */ { STRING_TYPE  , UINT_32_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE , ___NONE_TYPE  }
 };
 
 const Syscall_arg_type* get_syscall_argument_types(reg_t syscall_num) {
@@ -384,7 +384,7 @@ void init_environment() {
     memset(&Syscall_rules, 0, NUMBER_OF_SYSCALLS * sizeof(char**));
 }
 
-void clean_environment(){
+void clean_syscall_rules(){
     int i = 0;
     for (char*** rule = (char***)&Syscall_rules; rule != &Syscall_rules + NUMBER_OF_SYSCALLS; rule++) {
         if (*rule != NULL) {
@@ -394,6 +394,11 @@ void clean_environment(){
             free(*rule);
         }
     }
+}
+
+void reset_syscall_rules(){
+    clean_syscall_rules();
+    memset(&Syscall_rules, 0, NUMBER_OF_SYSCALLS * sizeof(char**));
 }
 
 // Will set rules for the syscall by provided name
@@ -521,9 +526,6 @@ void clean_tokens(Token_t* tokens, u_int32_t tokens_length) {
     free(tokens);
 }
 
-bool check_syscall(reg_t syscall_num, struct user_regs_struct regs) {
-
-}
 
 bool print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_regs_struct regs) {
     const Syscall_arg_type* types = get_syscall_argument_types(syscall_num);
@@ -541,7 +543,7 @@ bool print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
     memset(buffer, 0, DEFAULT_BUFER_LEN + 1);
 
     // collect arguments in form of arrays of strings
-    for (i = 0; types[i] != NONE_TYPE && i < 6; i++) {
+    for (i = 0; types[i] != ___NONE_TYPE && i < 6; i++) {
         memset(buffer, 0, buf_len);
         buf_len = 0;
         
@@ -595,7 +597,7 @@ bool print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
     for (int i = 0; i < argument_num && (*get_rules_for_syscall_id(syscall_num))[i] != NULL; i++) {
         char* forbidden_value = (*get_rules_for_syscall_id(syscall_num))[i];
         printf("Forbidden: %s, got: %s\n", forbidden_value, str_arguments[i]);
-        if (strcmp(forbidden_value, str_arguments[i]) != 0 && must_be_blocked) {
+        if (strcmp(forbidden_value, str_arguments[i]) != 0) {
             must_be_blocked = false; // single mismatch mean that syscall should not be blocked
             break;
         }
@@ -890,31 +892,33 @@ Trace_result run_tracer(pid_t pid) {
         if (WSTOPSIG(status) & 0x80 || !in_syscall) {
             reg_t syscall_num = regs.orig_rax; // Syscall number is stored in orig_rax (x86_64)
 
-            // Print to stderr or /dev/tty to bypass pipeline redirection
             if (get_rules_for_syscall_id(syscall_num) != NULL && 
                 *get_rules_for_syscall_id(syscall_num) != NULL
             ){
-
+                // syscall propably should be blocked
                 fprintf(stdout, "\n[TRACE %d] syscall %s\n", pid, get_name_for_syscall_id(syscall_num));
 
                 bool must_be_blocked = print_blocked_syscall_arguments(syscall_num, pid, regs);
 
-                regs.orig_rax = 231;
-                regs.rdi = 1;
+                if (must_be_blocked){
+                    // syscall really should be blocked, exiting
+                    regs.orig_rax = 231;
+                    regs.rdi = 1;
 
-                if (ptrace(PTRACE_SETREGS, pid, 0, &regs) == -1) {
-                    perror("PTRACE_SETREGS failed during exit_group substitution");
-                    return UNKNOWN_ERROR;
-                }
+                    if (ptrace(PTRACE_SETREGS, pid, 0, &regs) == -1) {
+                        perror("PTRACE_SETREGS failed during exit_group substitution");
+                        return UNKNOWN_ERROR;
+                    }
 
-                if (ptrace(PTRACE_CONT, pid, 0, 0) == -1) {
-                    perror("PTRACE_CONT failed after exit_group substitution");
-                    return 1;
+                    if (ptrace(PTRACE_CONT, pid, 0, 0) == -1) {
+                        perror("PTRACE_CONT failed after exit_group substitution");
+                        return 1;
+                    }
+
+                    // 5. Immediately exit the tracing loop. 
+                    // The cleanup (waitpid) will be handled by the caller function (execute_traced_command_in_pipeline).
+                    return BLOCKED_SYSCALL;
                 }
-                
-                // 5. Immediately exit the tracing loop. 
-                // The cleanup (waitpid) will be handled by the caller function (execute_traced_command_in_pipeline).
-                return BLOCKED_SYSCALL;
             }
                 //fprintf(stderr, "\n[TRACE %d] Entry: %ld (%ld)", pid, syscall_num, *get_rules_for_syscall_id(syscall_num));
 
@@ -1300,17 +1304,18 @@ int main(int arg_n, char** arg_vc) {
         if (result.global_error) {
             print_execution_error();
             cleanup(raw_command);
-            clean_environment();
+            clean_syscall_rules();
             exit(1);
         } else if (global_state.EXIT_GRACEFULLY) {
-            clean_environment();
+            clean_syscall_rules();
             cleanup(raw_command);
             exit(0);
         }
 
         cleanup(raw_command);
+        reset_syscall_rules();
     }
-    clean_environment();
+    clean_syscall_rules();
 
     return 0;
 }
