@@ -521,24 +521,26 @@ void clean_tokens(Token_t* tokens, u_int32_t tokens_length) {
     free(tokens);
 }
 
+bool check_syscall(reg_t syscall_num, struct user_regs_struct regs) {
 
-void print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_regs_struct regs) {
+}
+
+bool print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_regs_struct regs) {
     const Syscall_arg_type* types = get_syscall_argument_types(syscall_num);
     const reg_t raw_arguments[6] = {regs.rdi, regs.rsi, regs.rdx, regs.r10, regs.r8, regs.r9};
     char* str_arguments[6] = {};
     const u_int32_t DEFAULT_BUFER_LEN = 20;
     char* buffer = (char*)malloc((DEFAULT_BUFER_LEN + 1) * sizeof(char));
     const char* syscall_args_print_formats[] = {NULL, "%d", "%u", "%lld", "%u", "\"%s\"", "0x%x", "0x%x"};
+    bool must_be_blocked = true; // entering this function automatically means, that I must assume blocked syscall
 
     u_int8_t buf_len = 0;
     u_int8_t argument_num = 0;
     u_int8_t i = 0;
 
-    printf("print_blocked_syscall_arguments\n");
-    fflush(stdout);
-
     memset(buffer, 0, DEFAULT_BUFER_LEN + 1);
 
+    // collect arguments in form of arrays of strings
     for (i = 0; types[i] != NONE_TYPE && i < 6; i++) {
         memset(buffer, 0, buf_len);
         buf_len = 0;
@@ -563,16 +565,18 @@ void print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
                 c = ptrace(PTRACE_PEEKDATA, pid, raw_arguments[i] + buf_len * sizeof(char), 0);
                 if (c == -1) {
                     perror("PTRACE_PEEKDATA error");
-                    return;
+                    return must_be_blocked;
                 }
                 buf_len++;
             }
-            if (buf_len > DEFAULT_BUFER_LEN) buffer = (char*)realloc(buffer, (buf_len + 1) * sizeof(char));
+            // resize buffer if needed to capture all characters
+            if (buf_len > DEFAULT_BUFER_LEN) 
+                buffer = (char*)realloc(buffer, (buf_len + 1) * sizeof(char));
             for (j = 0; j < buf_len; j++) {
                 buffer[j] = ptrace(PTRACE_PEEKDATA, pid, raw_arguments[i] + j * sizeof(char), 0);
                 if (buffer[j] == -1) {
                     perror("PTRACE_PEEKDATA error");
-                    return;
+                    return must_be_blocked;
                 }
             }
             buffer[buf_len] = '\0';
@@ -587,16 +591,27 @@ void print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
     }
     argument_num = i;
 
-    print_blocked_syscall(get_name_for_syscall_id(syscall_num), argument_num, str_arguments[0], str_arguments[1], str_arguments[2], str_arguments[3], str_arguments[4], str_arguments[5]);
+    // check if syscall arguments actually are forbidden
+    for (int i = 0; i < argument_num && (*get_rules_for_syscall_id(syscall_num))[i] != NULL; i++) {
+        char* forbidden_value = (*get_rules_for_syscall_id(syscall_num))[i];
+        printf("Forbidden: %s, got: %s\n", forbidden_value, str_arguments[i]);
+        if (strcmp(forbidden_value, str_arguments[i]) != 0 && must_be_blocked) {
+            must_be_blocked = false; // single mismatch mean that syscall should not be blocked
+            break;
+        }
+    }
+
+    if (must_be_blocked)
+        print_blocked_syscall(get_name_for_syscall_id(syscall_num), argument_num, str_arguments[0], str_arguments[1], str_arguments[2], str_arguments[3], str_arguments[4], str_arguments[5]);
 
     for (int i = 0; i < argument_num; i++) {
-    //    printf("Argument %d is: %s\n", i, str_arguments[i]);
         free(str_arguments[i]);
     }
 
-    fflush(stdout);
-
     free(buffer);
+
+    fflush(stdout);
+    return must_be_blocked;
 }
 
 /*
@@ -879,18 +894,10 @@ Trace_result run_tracer(pid_t pid) {
             if (get_rules_for_syscall_id(syscall_num) != NULL && 
                 *get_rules_for_syscall_id(syscall_num) != NULL
             ){
-        
-                // TODO: read full string of characters from child's memory using this technique:
-                //char c = ptrace(PTRACE_PEEKDATA, pid, regs.rsi + 1 *sizeof(char), 0);
-                //if (c == -1) {
-                //    perror("PTRACE_PEEKDATA error");
-                //    return UNKNOWN_ERROR;
-                //}
-                //printf("\n%c\n", c);
 
                 fprintf(stdout, "\n[TRACE %d] syscall %s\n", pid, get_name_for_syscall_id(syscall_num));
 
-                print_blocked_syscall_arguments(syscall_num, pid, regs);
+                bool must_be_blocked = print_blocked_syscall_arguments(syscall_num, pid, regs);
 
                 regs.orig_rax = 231;
                 regs.rdi = 1;
@@ -1073,7 +1080,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
 
             if (tracer_result != SUCCESS) {
                 if (tracer_result == BLOCKED_SYSCALL) {
-                    fprintf(stderr, "Syscall was blocked by tracer!\n");
+                    //fprintf(stderr, "Syscall was blocked by tracer!\n");
                     _exit(SUCCESS);
                 }
                 _exit(tracer_result);
@@ -1279,6 +1286,7 @@ int main(int arg_n, char** arg_vc) {
 
     while(1) {
         print_prompt();
+        // TODO: clean rules for forbidden syscalls on every iteration, these rules must be scanned again on every iteration
 
         //printf("My PID: %d\n", getpid());
         
