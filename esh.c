@@ -517,26 +517,22 @@ void print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
     char* str_arguments[6] = {};
     const u_int32_t DEFAULT_BUFER_LEN = 20;
     char* buffer = (char*)malloc((DEFAULT_BUFER_LEN + 1) * sizeof(char));
-    memset(buffer, 0, DEFAULT_BUFER_LEN + 1);
     u_int8_t buf_len = 0;
     u_int8_t argument_num = 0;
     u_int8_t i = 0;
 
-    //int pipefd[2];
-    //
-    //if (pipe(pipefd) == -1)
-    //    perror("pipe error in print_blocked_syscall_arguments");
+    printf("print_blocked_syscall_arguments\n");
+    fflush(stdout);
 
-    //printf("print_blocked_syscall_arguments\n");
+    memset(buffer, 0, DEFAULT_BUFER_LEN + 1);
+
     for (i = 0; types[i] != NONE_TYPE && i < 6; i++) {
-        //printf("%d\n", types[i]);
-        argument_num++;
         memset(buffer, 0, buf_len);
         buf_len = 0;
         
         switch(types[i]) {
         case NUMBER_TYPE: {
-            buf_len = sprintf(buffer, "%u", raw_arguments[i]);
+            buf_len = sprintf(buffer, "%d", (int32_t)raw_arguments[i]);
             str_arguments[i] = (char*)malloc((buf_len + 1) * sizeof(char));
             strcpy(str_arguments[i], buffer);
             break;
@@ -561,18 +557,18 @@ void print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
                 buf_len++;
             }
             if (buf_len > DEFAULT_BUFER_LEN) buffer = (char*)realloc(buffer, (buf_len + 1) * sizeof(char));
-            buffer[buf_len] = '\0';
-            for (; j < buf_len; j++) {
+            for (j = 0; j < buf_len; j++) {
                 buffer[j] = ptrace(PTRACE_PEEKDATA, pid, raw_arguments[i] + j * sizeof(char), 0);
                 if (buffer[j] == -1) {
                     perror("PTRACE_PEEKDATA error");
                     return;
                 }
             }
+            buffer[buf_len] = '\0';
 
             printf("\n%s\n", buffer);
-            str_arguments[i] = (char*)malloc(buf_len * sizeof(char));
-            strcpy(str_arguments[i], buffer);
+            str_arguments[i] = (char*)malloc((buf_len + 3) * sizeof(char));
+            sprintf(str_arguments[i], "\"%s\"", buffer);
             if (buf_len > DEFAULT_BUFER_LEN) buffer = (char*)realloc(buffer, (DEFAULT_BUFER_LEN + 1) * sizeof(char));
             break;
         }
