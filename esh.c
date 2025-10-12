@@ -587,8 +587,10 @@ void print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
     }
     argument_num = i;
 
+    print_blocked_syscall(get_name_for_syscall_id(syscall_num), argument_num, str_arguments[0], str_arguments[1], str_arguments[2], str_arguments[3], str_arguments[4], str_arguments[5]);
+
     for (int i = 0; i < argument_num; i++) {
-        printf("Argument %d is: %s\n", i, str_arguments[i]);
+    //    printf("Argument %d is: %s\n", i, str_arguments[i]);
         free(str_arguments[i]);
     }
 
