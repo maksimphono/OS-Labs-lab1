@@ -630,7 +630,7 @@ bool print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
 */
 
 // TODO: read strings values (within \" and \")
-Token_t* read_rules_file(Token_t filename) {
+Token_t* read_rules_from_file(Token_t filename) {
     Token_t* rules = NULL;
     u_int32_t rules_len = 0;
     FILE* rules_file = fopen(filename, "r");
@@ -810,7 +810,7 @@ void handle_buildin_sandbox(Token_t* tokens, u_int32_t tokens_leng) {
     }
 
     puts("Executing sandbox");
-    read_rules_file(tokens[1]);
+    read_rules_from_file(tokens[1]);
 
     global_state.mode = SANDBOX;
 }
@@ -866,7 +866,7 @@ bool check_rules(struct user_regs_struct regs){
     ) return true;
 }
 
-// TODO: make this method detect and block undesired syscalls ; refactor this
+// TODO: refactor this
 Trace_result run_tracer(pid_t pid) {
     int status;
     bool in_syscall = false; // 0=waiting for entry, 1=waiting for exit
@@ -1079,18 +1079,16 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         }
 
         if (global_state.mode == SANDBOX) {
-            // TODO: refactor this logic, make it more reusable, test
-
             Trace_result tracer_result = run_tracer(*pid);
 
             int tracee_status;
             waitpid(*pid, &tracee_status, 0);
 
+            if (tracer_result == BLOCKED_SYSCALL) {
+                //fprintf(stderr, "Syscall was blocked by tracer!\n");
+                _exit(SUCCESS);
+            }
             if (tracer_result != SUCCESS) {
-                if (tracer_result == BLOCKED_SYSCALL) {
-                    //fprintf(stderr, "Syscall was blocked by tracer!\n");
-                    _exit(SUCCESS);
-                }
                 _exit(tracer_result);
             }
             if (WIFEXITED(tracee_status)) {
@@ -1108,8 +1106,8 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
                  // Fallback for unexpected status (e.g., still stopped).
                 _exit(1); 
             }
+            _exit(tracer_result);
         }
-        //_exit(0);
     }
 }
 
@@ -1245,19 +1243,28 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
     }
 
     // it's a pipeline of commands
-    // TODO: add syscall checking with sandbox to pipeline    
+    // TODO: add syscall checking with sandbox to pipeline
     pid_t pids[num_cmds]; // To store all child PIDs for later waiting
 
+    printf("Command number: %d\n", num_cmds);
     for (i = 0; i < num_cmds; i++) {
         //execute_single_command(commands[i], result, &pids[i], &prev_pipe_read_fd, (i < num_cmds - 1));   
         u_int32_t tokens_length;
         Token_t* tokens = tokenize(commands[i], &tokens_length, ' ');
 
-        execute_custom_command(
-            tokens, tokens_length, result, 
-            &pids[i], &prev_pipe_read_fd, 
-            (i < num_cmds - 1), IS_NOT_SINGLE_COMMAND
-        );
+        if (global_state.mode == SANDBOX) {
+            trace_custom_command(
+                tokens, tokens_length, result, 
+                &pids[i], &prev_pipe_read_fd, 
+                (i < num_cmds - 1), IS_NOT_SINGLE_COMMAND
+            );
+        } else
+            execute_custom_command(
+                tokens, tokens_length, result, 
+                &pids[i], &prev_pipe_read_fd, 
+                (i < num_cmds - 1), IS_NOT_SINGLE_COMMAND
+            );
+
         puts("Cleaninig tokens");
         clean_tokens(tokens, tokens_length);
     }
@@ -1317,6 +1324,7 @@ int main(int arg_n, char** arg_vc) {
 
         cleanup(raw_command);
         reset_syscall_rules();
+        global_state.mode = NORMAL;
     }
     clean_syscall_rules();
 
