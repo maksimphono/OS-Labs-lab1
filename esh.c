@@ -167,8 +167,8 @@ struct  {
     Syscall_arg_type chmod[6];
 } Syscall_arg_types_LUT = \
 {
-    /* read         */ { NUMBER_TYPE  , STRING_TYPE  , ADDRESS_TYPE  , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     }, 
-    /* write        */ { STRING_TYPE  , NUMBER_TYPE  , ADDRESS_TYPE , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
+    /* read         */ { NUMBER_TYPE  , STRING_TYPE  , NUMBER_TYPE  , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     }, 
+    /* write        */ { NUMBER_TYPE  , STRING_TYPE  , NUMBER_TYPE  , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
     /* open         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
     /* mmap         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
     /* pipe         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
@@ -176,7 +176,7 @@ struct  {
     /* dup          */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
     /* clone        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
     /* fork         */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
-    /* execve       */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
+    /* execve       */ { STRING_TYPE  , ADDRESS_TYPE , ADDRESS_TYPE , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
     /* mkdir        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     },
     /* chmod        */ { NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    , NONE_TYPE    ,  NONE_TYPE     }
 };
@@ -417,7 +417,15 @@ void cleanup(char* raw_command){
     if (raw_command != NULL)
         free(raw_command);
 }
-
+/*
+ ▄▄▄▄▄▄▄▄    ▄▄▄▄    ▄▄   ▄▄▄  ▄▄▄▄▄▄▄▄  ▄▄▄   ▄▄    ▄▄▄▄   
+ ▀▀▀██▀▀▀   ██▀▀██   ██  ██▀   ██▀▀▀▀▀▀  ███   ██  ▄█▀▀▀▀█  
+    ██     ██    ██  ██▄██     ██        ██▀█  ██  ██▄      
+    ██     ██    ██  █████     ███████   ██ ██ ██   ▀████▄  
+    ██     ██    ██  ██  ██▄   ██        ██  █▄██       ▀██ 
+    ██      ██▄▄██   ██   ██▄  ██▄▄▄▄▄▄  ██   ███  █▄▄▄▄▄█▀ 
+    ▀▀       ▀▀▀▀    ▀▀    ▀▀  ▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀   ▀▀▀▀▀  
+*/
 u_int32_t count_tokens(char* command, char separator) {
     if (command == NULL) return 0;
     u_int32_t tokens = 0;
@@ -502,11 +510,15 @@ void clean_tokens(Token_t* tokens, u_int32_t tokens_length) {
     free(tokens);
 }
 
-void print_blocked_syscall_arguments(reg_t syscall_num, struct user_regs_struct regs) {
+
+void print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_regs_struct regs) {
     const Syscall_arg_type* types = get_syscall_argument_types(syscall_num);
     const reg_t raw_arguments[6] = {regs.rdi, regs.rsi, regs.rdx, regs.r10, regs.r8, regs.r9};
     char* str_arguments[6] = {};
-    char* buffer = (char*)malloc(21 * sizeof(char));
+    const u_int32_t DEFAULT_BUFER_LEN = 20;
+    char* buffer = (char*)malloc((DEFAULT_BUFER_LEN + 1) * sizeof(char));
+    memset(buffer, 0, DEFAULT_BUFER_LEN + 1);
+    u_int8_t buf_len = 0;
     u_int8_t argument_num = 0;
     u_int8_t i = 0;
 
@@ -516,38 +528,77 @@ void print_blocked_syscall_arguments(reg_t syscall_num, struct user_regs_struct 
     //    perror("pipe error in print_blocked_syscall_arguments");
 
     //printf("print_blocked_syscall_arguments\n");
-    for (i = 0; raw_arguments[i] != NONE_TYPE && i < 6; i++) {
+    for (i = 0; types[i] != NONE_TYPE && i < 6; i++) {
         //printf("%d\n", types[i]);
         argument_num++;
+        memset(buffer, 0, buf_len);
+        buf_len = 0;
+        
         switch(types[i]) {
         case NUMBER_TYPE: {
-            memset(buffer, 0, sizeof(buffer) / sizeof(char));
-            sprintf(buffer, "%u", raw_arguments[i]);
-            str_arguments[i] = (char*)malloc(100 * sizeof(char));
+            buf_len = sprintf(buffer, "%u", raw_arguments[i]);
+            str_arguments[i] = (char*)malloc((buf_len + 1) * sizeof(char));
             strcpy(str_arguments[i], buffer);
             break;
         }
         case ADDRESS_TYPE:
         case OTHER_TYPE:{
-            memset(buffer, 0, sizeof(buffer) / sizeof(char));
-            sprintf(buffer, "0x%x", raw_arguments[i]);
-            str_arguments[i] = (char*)malloc(strlen(buffer) * sizeof(char));
+            buf_len = sprintf(buffer, "0x%x", raw_arguments[i]);
+            str_arguments[i] = (char*)malloc((buf_len + 1) * sizeof(char));
             strcpy(str_arguments[i], buffer);
             break;
         }
-        //case OTHER_TYPE:printf("Argument %d is a other", i);break;
+        case STRING_TYPE:{
+            char c = 1;
+            u_int32_t j = 0;
+
+            while (c != '\0') {
+                c = ptrace(PTRACE_PEEKDATA, pid, raw_arguments[i] + buf_len * sizeof(char), 0);
+                if (c == -1) {
+                    perror("PTRACE_PEEKDATA error");
+                    return;
+                }
+                buf_len++;
+            }
+            if (buf_len > DEFAULT_BUFER_LEN) buffer = (char*)realloc(buffer, (buf_len + 1) * sizeof(char));
+            buffer[buf_len] = '\0';
+            for (; j < buf_len; j++) {
+                buffer[j] = ptrace(PTRACE_PEEKDATA, pid, raw_arguments[i] + j * sizeof(char), 0);
+                if (buffer[j] == -1) {
+                    perror("PTRACE_PEEKDATA error");
+                    return;
+                }
+            }
+
+            printf("\n%s\n", buffer);
+            str_arguments[i] = (char*)malloc(buf_len * sizeof(char));
+            strcpy(str_arguments[i], buffer);
+            if (buf_len > DEFAULT_BUFER_LEN) buffer = (char*)realloc(buffer, (DEFAULT_BUFER_LEN + 1) * sizeof(char));
+            break;
+        }
         }
     }
     argument_num = i;
 
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < argument_num; i++) {
         printf("Argument %d is: %s\n", i, str_arguments[i]);
+        free(str_arguments[i]);
     }
 
     fflush(stdout);
 
     free(buffer);
 }
+
+/*
+ ▄▄▄▄▄▄    ▄▄▄▄▄▄▄▄     ▄▄     ▄▄▄▄▄     ▄▄▄▄▄▄▄▄  ▄▄▄▄▄▄      ▄▄▄▄   
+ ██▀▀▀▀██  ██▀▀▀▀▀▀    ████    ██▀▀▀██   ██▀▀▀▀▀▀  ██▀▀▀▀██  ▄█▀▀▀▀█  
+ ██    ██  ██          ████    ██    ██  ██        ██    ██  ██▄      
+ ███████   ███████    ██  ██   ██    ██  ███████   ███████    ▀████▄  
+ ██  ▀██▄  ██         ██████   ██    ██  ██        ██  ▀██▄       ▀██ 
+ ██    ██  ██▄▄▄▄▄▄  ▄██  ██▄  ██▄▄▄██   ██▄▄▄▄▄▄  ██    ██  █▄▄▄▄▄█▀ 
+ ▀▀    ▀▀▀ ▀▀▀▀▀▀▀▀  ▀▀    ▀▀  ▀▀▀▀▀     ▀▀▀▀▀▀▀▀  ▀▀    ▀▀▀  ▀▀▀▀▀  
+*/
 
 Token_t* read_rules_file(Token_t filename) {
     Token_t* rules = NULL;
@@ -821,15 +872,16 @@ Trace_result run_tracer(pid_t pid) {
             ){
         
                 // TODO: read full string of characters from child's memory using this technique:
-                //char c = ptrace(PTRACE_PEEKDATA, pid, regs.rsi + 2 *sizeof(char), 0);
+                //char c = ptrace(PTRACE_PEEKDATA, pid, regs.rsi + 1 *sizeof(char), 0);
                 //if (c == -1) {
                 //    perror("PTRACE_PEEKDATA error");
                 //    return UNKNOWN_ERROR;
                 //}
+                //printf("\n%c\n", c);
 
                 fprintf(stdout, "\n[TRACE %d] syscall %s\n", pid, get_name_for_syscall_id(syscall_num));
 
-                print_blocked_syscall_arguments(syscall_num, regs);
+                print_blocked_syscall_arguments(syscall_num, pid, regs);
 
                 regs.orig_rax = 231;
                 regs.rdi = 1;
