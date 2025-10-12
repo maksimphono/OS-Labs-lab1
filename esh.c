@@ -540,6 +540,9 @@ bool print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
     u_int8_t argument_num = 0;
     u_int8_t i = 0;
 
+    //puts("print_blocked_syscall_arguments");
+    //fflush(stdout);
+
     memset(buffer, 0, DEFAULT_BUFER_LEN + 1);
 
     // collect arguments in form of arrays of strings
@@ -594,7 +597,7 @@ bool print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
     argument_num = i;
 
     // check if syscall arguments actually are forbidden
-    for (int i = 0; i < argument_num && (*get_rules_for_syscall_id(syscall_num))[i] != NULL; i++) {
+    for (i = 0; i < argument_num && (*get_rules_for_syscall_id(syscall_num))[i] != NULL; i++) {
         char* forbidden_value = (*get_rules_for_syscall_id(syscall_num))[i];
         printf("Forbidden: %s, got: %s\n", forbidden_value, str_arguments[i]);
         if (strcmp(forbidden_value, str_arguments[i]) != 0) {
@@ -626,6 +629,7 @@ bool print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
  ▀▀    ▀▀▀ ▀▀▀▀▀▀▀▀  ▀▀    ▀▀  ▀▀▀▀▀     ▀▀▀▀▀▀▀▀  ▀▀    ▀▀▀  ▀▀▀▀▀  
 */
 
+// TODO: read strings values (within \" and \")
 Token_t* read_rules_file(Token_t filename) {
     Token_t* rules = NULL;
     u_int32_t rules_len = 0;
@@ -640,7 +644,7 @@ Token_t* read_rules_file(Token_t filename) {
     char* arguments[] = {NULL, NULL, NULL, NULL, NULL, NULL};
     char* line = NULL;
     size_t line_length = 0;
-    const char* line_pattern = "^deny:\\w+\\s+";
+    const char* line_pattern = "^deny:\\w+\\s*";
     const char* arg_pattern = "arg\\d+=[^\\s]+";
     ssize_t bytes_read = 0;
 
@@ -650,7 +654,7 @@ Token_t* read_rules_file(Token_t filename) {
             break;
         }
         line[bytes_read - 1] = '\0';
-        check_regex(line, line_pattern);
+        if (strlen(line) < 2 || check_regex(line, line_pattern) != 0) continue;
 
         u_int32_t tokens_length = 0;
         Token_t* tokens = tokenize(nth_token(line, ':', 1), &tokens_length, ' ');
@@ -1241,7 +1245,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
     }
 
     // it's a pipeline of commands
-    
+    // TODO: add syscall checking with sandbox to pipeline    
     pid_t pids[num_cmds]; // To store all child PIDs for later waiting
 
     for (i = 0; i < num_cmds; i++) {
@@ -1290,7 +1294,6 @@ int main(int arg_n, char** arg_vc) {
 
     while(1) {
         print_prompt();
-        // TODO: clean rules for forbidden syscalls on every iteration, these rules must be scanned again on every iteration
 
         //printf("My PID: %d\n", getpid());
         
