@@ -340,29 +340,22 @@ int* find_stdout_redirect_targets(Token_t* tokens, u_int32_t tokens_length, u_in
 // regardless of is process child or where it's stdout points to
 void write_to_terminal(const char *message) {
     // 1. Open the controlling terminal device file.
-    // O_WRONLY: Open for writing.
     int tty_fd = open("/dev/tty", O_WRONLY);
 
     if (tty_fd == -1) {
-        // If /dev/tty cannot be opened (rare, maybe running without a terminal),
-        // we fall back to printing to stderr, which is usually the next best thing.
-        perror("Error opening /dev/tty. Falling back to stderr");
+                        perror("Error opening /dev/tty. Falling back to stderr");
         fprintf(stderr, "[Fallback Message]: %s\n", message);
         return;
     }
 
-    // 2. Write the message content.
-    ssize_t len = strlen(message);
-    // We use the write() system call on the new tty_fd.
-    ssize_t bytes_written = write(tty_fd, message, len);
+        ssize_t len = strlen(message);
+        ssize_t bytes_written = write(tty_fd, message, len);
 
     if (bytes_written == -1 || bytes_written < len) {
-        // Handle partial write or error during write (optional, but good practice)
-        perror("Error writing to /dev/tty");
+                perror("Error writing to /dev/tty");
     }
     
-    // 3. Close the file descriptor.
-    close(tty_fd);
+        close(tty_fd);
 }
 
 void init_environment() {
@@ -867,7 +860,7 @@ bool check_rules(struct user_regs_struct regs){
 }
 
 // TODO: refactor this
-Trace_result run_tracer(pid_t pid) {
+Trace_result run_tracer(pid_t pid, pid_t group_id) {
     int status;
     bool in_syscall = false; // 0=waiting for entry, 1=waiting for exit
 
@@ -877,8 +870,7 @@ Trace_result run_tracer(pid_t pid) {
         return UNKNOWN_ERROR;
     }
 
-    // PTRACE_SETOPTIONS ensures we stop twice per syscall (entry and exit)
-    if (ptrace(PTRACE_SETOPTIONS, pid, 0, PTRACE_O_TRACESYSGOOD) == -1) {
+        if (ptrace(PTRACE_SETOPTIONS, pid, 0, PTRACE_O_TRACESYSGOOD) == -1) {
         perror("PTRACE_SETOPTIONS failed");
         return UNKNOWN_ERROR;
     }
@@ -886,13 +878,11 @@ Trace_result run_tracer(pid_t pid) {
     while (WIFSTOPPED(status)) {
         struct user_regs_struct regs;
 
-        // 1. Get the current register values
         if (ptrace(PTRACE_GETREGS, pid, 0, &regs) == -1) {
             perror("PTRACE_GETREGS failed");
             return UNKNOWN_ERROR;
         }
 
-        // --- Syscall Entry (The first stop) ---
         if (WSTOPSIG(status) & 0x80 || !in_syscall) {
             reg_t syscall_num = regs.orig_rax; // Syscall number is stored in orig_rax (x86_64)
 
@@ -906,6 +896,16 @@ Trace_result run_tracer(pid_t pid) {
 
                 if (must_be_blocked){
                     // syscall really should be blocked, exiting
+                    if (group_id > 0) {
+                        if (kill(-group_id, SIGKILL) == -1) { // killing all other processes in the group instantly
+                            perror("kill(-pgid, SIGSYS) failed");
+                            // Fallback to exit_group on the tracee if group kill fails (unlikely)
+                            regs.orig_rax = 231; regs.rdi = 2;
+                            ptrace(PTRACE_SETREGS, pid, 0, &regs);
+                            ptrace(PTRACE_CONT, pid, 0, 0);
+                        }
+                        return BLOCKED_SYSCALL;
+                    }                    
                     regs.orig_rax = 231;
                     regs.rdi = 1;
 
@@ -919,8 +919,6 @@ Trace_result run_tracer(pid_t pid) {
                         return 1;
                     }
 
-                    // 5. Immediately exit the tracing loop. 
-                    // The cleanup (waitpid) will be handled by the caller function (execute_traced_command_in_pipeline).
                     return BLOCKED_SYSCALL;
                 }
             }
@@ -928,7 +926,7 @@ Trace_result run_tracer(pid_t pid) {
 
             in_syscall = true; // Now we are waiting for the exit
         } 
-        // --- Syscall Exit (The second stop) ---
+        
         else {
             long return_value = regs.rax; // Return value is stored in rax (x86_64)
 
@@ -966,7 +964,7 @@ Trace_result run_tracer(pid_t pid) {
 }
 
 // Executes custom (non-buildin) command from executable file
-void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last, bool is_single){
+void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last, bool is_single, pid_t group_id){
     int pipefd[2];
 
     if (is_single) {
@@ -982,8 +980,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
             exit(1);
         }
     }
-
-        // 2. Fork the current command
+        
     *pid = fork();
 
     if (*pid == -1) {
@@ -994,10 +991,14 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
     }
 
     if (IS_CHILD(*pid)) {
-        // --- CHILD PROCESS ---
-        // A. INPUT REDIRECTION (for all commands except the first)
-        // If the input is supposed to come from a pipe (not STDIN_FILENO)
         printf("Child %s\n", tokens[0]);
+        if (group_id > 0) {
+            if (setpgid(0, group_id) == -1) { // add child process to the process group
+                perror("Tracer setpgid to job_pgid failed");
+                _exit(1);
+            }
+        }
+
         if (*prev_pipe_read_fd != STDIN_FILENO) {
             // Redirect    //  stdin (FD 0) to the read end of the previous pipe
             if (dup2(*prev_pipe_read_fd, STDIN_FILENO) == -1) {
@@ -1006,8 +1007,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
             // Child closes its inherited copy of the previous pipe's read end
             close(*prev_pipe_read_fd); 
         }
-        
-        // B. OUTPUT REDIRECTION (for all commands except the last)
+
         // If the output needs to go to a pipe
         if (!is_single && is_last) {
             // Redirect stdout (FD 1) to the write end of the current pipe
@@ -1038,7 +1038,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
                 }
                 kill(getpid(), SIGSTOP);
             }
-            if (execvp_ignore_redirect(tokens[0], tokens, tokens_length) == -1) { // C. Execute the command
+            if (execvp_ignore_redirect(tokens[0], tokens, tokens_length) == -1) {
                 perror("execvp failed");
                 /*
                 When execvp() fails I must check if it was due to non-existing command,
@@ -1057,17 +1057,12 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
             }
         }
     } else {
-        // --- PARENT PROCESS ---
-        
-        // 3. PARENT CLEANUP and FD Management
 
-        // A. Close the read end of the previous pipe (it's not needed anymore 
         // since the child now owns the necessary FD 0 copy).
         if (*prev_pipe_read_fd != STDIN_FILENO) {
             close(*prev_pipe_read_fd);
         }
         
-        // B. If a new pipe was created, manage its FDs for the next iteration
         if (!is_single && is_last) {
             // Parent MUST close the write end of the new pipe immediately.
             // This prevents the child (writer) from hanging the next command (reader).
@@ -1079,7 +1074,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         }
 
         if (global_state.mode == SANDBOX) {
-            Trace_result tracer_result = run_tracer(*pid);
+            Trace_result tracer_result = run_tracer(*pid, group_id);
 
             int tracee_status;
             waitpid(*pid, &tracee_status, 0);
@@ -1095,8 +1090,6 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
                  // Tracing succeeded, and Tracee exited normally (status 0-255).
                 _exit(WEXITSTATUS(tracee_status));
             } else if (WIFSIGNALED(tracee_status)) {
-                 // Tracee was terminated by a signal S. Exit with 128 + S.
-                 // This ensures the weird 212 status is replaced by a standard signal status.
                 if (tracer_result == 0) {
                     _exit(0); // most likely success
                 } else{
@@ -1111,7 +1104,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
     }
 }
 
-void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last, bool is_single) {
+void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, bool is_last, bool is_single, pid_t group_id) {
     *pid = fork(); // creating Tracer process, now Main process will wait for it to finish execution
 
     if (*pid == -1) {
@@ -1124,11 +1117,17 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
 
         int tracee_pid;
 
+        if (group_id > 0){
+            if (setpgid(0, group_id) == -1) { // add tracer to the process group
+                perror("Tracer setpgid to job_pgid failed");
+                _exit(1);
+            }
+        }
         //write_to_terminal("Tracer\n");
         // Will execute the command, inspect it and wait for it to finish execution internally
         execute_custom_command(
             tokens, tokens_length, execution_result, 
-            &tracee_pid, prev_pipe_read_fd, is_last, is_single
+            &tracee_pid, prev_pipe_read_fd, is_last, is_single, group_id
         );
 
         _exit(0);
@@ -1163,13 +1162,13 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
             trace_custom_command(
                 tokens, tokens_length, execution_result, 
                 &pid, &prev_pipe_read_fd, 
-                true, IS_SINGLE_COMMAND
+                true, IS_SINGLE_COMMAND, 0
             );
         } else{
             execute_custom_command(
                 tokens, tokens_length, execution_result, 
                 &pid, &prev_pipe_read_fd, 
-                true, IS_SINGLE_COMMAND
+                true, IS_SINGLE_COMMAND, 0
             );
         }
 
@@ -1201,6 +1200,37 @@ char* find_nth_char(char* string, char entry, u_int32_t n) {
  ▀▀          ▀▀▀▀    ▀▀▀▀▀▀▀▀  ▀▀▀▀▀▀▀▀         ▀▀         ▀▀▀▀▀▀   ▀▀        ▀▀▀▀▀▀▀▀   ▀▀▀▀▀▀   ▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀
 */
 
+pid_t start_dummy_leader() {
+    pid_t pid = fork();
+    
+    if (pid == -1) {
+        perror("fork failed for dummy leader");
+        return -1;
+    }
+
+    if (pid == 0) {
+        // --- CHILD PROCESS (Dummy Leader) ---
+        // ** PGID SETUP: BECOME THE GROUP LEADER **
+        if (setpgid(0, 0) == -1) {
+            perror("setpgid(0,0) failed in dummy leader");
+            _exit(1);
+        }
+        
+        // Close standard file descriptors to minimize impact and prevent output
+        for (int fd = 0; fd < 3; fd++) close(fd); 
+        
+        // Execute sleep for a very long time
+        char *cmd[] = {"sleep", "9999999", NULL}; 
+        if (execvp(cmd[0], cmd) == -1) {
+            perror("execvp failed for dummy leader");
+            _exit(127);
+        }
+    }
+    
+    // --- PARENT PROCESS ---
+    return pid; // This PID is the job PGID
+}
+
 // Executes full pipeline of commands (series of commands, connected by pipes '|')
 CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandExecutionResult_t* result) {
     u_int32_t num_cmds;
@@ -1227,8 +1257,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
     len = 0;
     commands = tokenize(raw_command, &num_cmds, '|');
     // prev_pipe_read_fd holds the file descriptor for the read end of the pipe 
-    // that the current command (i) should read its input from.
-    // It is initialized to STDIN_FILENO (0) for the first command.
+    
     int prev_pipe_read_fd = STDIN_FILENO;
     
     if (num_cmds == 0 || commands == NULL) return result;
@@ -1243,8 +1272,11 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
     }
 
     // it's a pipeline of commands
-    // TODO: add syscall checking with sandbox to pipeline
+    // TODO: add syscall checking with sandbox to pipeline, test
     pid_t pids[num_cmds]; // To store all child PIDs for later waiting
+
+    pid_t group_id = start_dummy_leader();
+    printf("Started leader %d\n", group_id);
 
     printf("Command number: %d\n", num_cmds);
     for (i = 0; i < num_cmds; i++) {
@@ -1256,28 +1288,37 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
             trace_custom_command(
                 tokens, tokens_length, result, 
                 &pids[i], &prev_pipe_read_fd, 
-                (i < num_cmds - 1), IS_NOT_SINGLE_COMMAND
+                (i < num_cmds - 1), IS_NOT_SINGLE_COMMAND, group_id
             );
         } else
             execute_custom_command(
                 tokens, tokens_length, result, 
                 &pids[i], &prev_pipe_read_fd, 
-                (i < num_cmds - 1), IS_NOT_SINGLE_COMMAND
+                (i < num_cmds - 1), IS_NOT_SINGLE_COMMAND, 0
             );
 
         puts("Cleaninig tokens");
         clean_tokens(tokens, tokens_length);
     }
 
-    // 4. FINAL PARENT CLEANUP: Close the last pipe read end
+    
     if (prev_pipe_read_fd != STDIN_FILENO) {
         close(prev_pipe_read_fd); 
     }
-    
-    // 5. Wait for all children to finish
 
     for (u_int32_t j = 0; j < num_cmds; j++) {
         wait_child_finish(pids[j]);
+    }
+
+    if (group_id > 0) {
+        int status;
+        fprintf(stderr, "\n[PGID] Killing permanent dummy leader (PID %d) now that the job is finished.\n", group_id);
+        // Use SIGKILL to terminate the sleep process quickly
+        if (kill(group_id, SIGKILL) == -1 && errno != ESRCH) {
+             perror("kill dummy leader failed");
+        }
+        // Wait for it to be reaped to avoid zombies
+        waitpid(group_id, &status, 0); 
     }
 
     puts("Cleaning commands");
