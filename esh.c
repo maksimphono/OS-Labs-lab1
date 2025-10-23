@@ -459,11 +459,10 @@ Token_t* tokenize_with_spaces(char* command, u_int32_t* tokens_len, const char s
     u_int32_t token_start = 0, token_end = 0;
     u_int32_t command_len = strlen(command);
     const u_int32_t DEFAULT_BUFFER_LENGTH = 20;
-    char* buffer = (char*)malloc((DEFAULT_BUFFER_LENGTH + 1) * sizeof(char));
     Token_t* tokens;
 
     *tokens_len = 0;
-    for (u_int32_t i = 0; i < strlen(command); i++) {
+    for (u_int32_t i = 0; i < command_len; i++) {
         if (command[i] == separator) {
             if (state_reading_string == false && state_reading_token == true) {
                 // finishing to read a token
@@ -486,7 +485,7 @@ Token_t* tokenize_with_spaces(char* command, u_int32_t* tokens_len, const char s
     }
     if (state_reading_token) (*tokens_len)++;
 
-    printf("Tokens = %d\n", *tokens_len);
+    //printf("Tokens = %d\n", *tokens_len);
 
     tokens = (Token_t*)malloc((*tokens_len + 1) * sizeof(Token_t));
     u_int32_t tokens_num = 0;
@@ -526,15 +525,8 @@ Token_t* tokenize_with_spaces(char* command, u_int32_t* tokens_len, const char s
         tokens[tokens_num][token_end - token_start] = '\0';
     }
 
-    for (i = 0; i < *tokens_len; i++) {
-        printf("Token: %s\n", tokens[i]);
-    }
 
-    
-
-    free(buffer);
-
-    return NULL;
+    return tokens;
 }
 
 // Will return list of tokens after separating the string by the separator character
@@ -1552,7 +1544,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
  ██    ██  ▄██  ██▄   ▄▄██▄▄   ██   ███ 
  ▀▀    ▀▀  ▀▀    ▀▀   ▀▀▀▀▀▀   ▀▀   ▀▀▀ 
 */
-int _main(int arg_n, char** arg_vc) {
+int main(int arg_n, char** arg_vc) {
     char* raw_command = NULL;
     CommandExecutionResult_t result = DEFAULT_EXECUTION_RESULT;
 
@@ -1587,11 +1579,5 @@ int _main(int arg_n, char** arg_vc) {
     }
     clean_syscall_rules();
 
-    return 0;
-}
-
-int main() {
-    u_int32_t len = 0;
-    tokenize_with_spaces("\"3\" \"djdmnfj 1\" \"\"", &len, ' '); //   jieieie   \" dkdk   jkejkej  ek\"
     return 0;
 }
