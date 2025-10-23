@@ -1070,7 +1070,25 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
 
             // Store the read end for the next iteration's input
             *prev_pipe_read_fd = pipefd[0];
+        }
 
+        /* TODO: solve the problem:
+        When no syscall is blocked, next command isn't continuing execution and just waiting for the input from previous command
+        Possible cause: unclosed pipe
+        Proposed solution: close pipe in the tracer (probably tracer and main process must close pipes separately in a different manner)
+        Idea: change approach, create new function, that will manage tracer and tracee together,
+        In the main loop of the pipeline on each iteration create a pipe, pass it to that big function (that manages tracer and tracee)
+        In that function close pipe as the tracer, and in the main loop (at the end of iteration) cloase and redirect the pipe as parent
+        */ 
+
+        if (global_state.mode == SANDBOX) {
+            if (!is_single && !is_last) {
+                // 1. Close the write end (used by the Tracee, but Tracer doesn't need its copy)
+                close(pipefd[1]);
+
+                // 2. Close the read end (used by the *next* command, but Tracer doesn't need its copy)
+                close(pipefd[0]); // <--- This is the copy we are discussing
+            }
         }
 
         if (global_state.mode == SANDBOX) {
