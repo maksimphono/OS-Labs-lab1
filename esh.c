@@ -1038,13 +1038,6 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         if (is_buildin(tokens[0])) {
             _exit(0); // don't do anything, exit immediately
         } else {
-            if (global_state.mode == SANDBOX) {
-                if (ptrace(PTRACE_TRACEME, 0, 0, 0) == -1) {
-                    perror("PTRACE_TRACEME failed");
-                    _exit(1);
-                }
-                kill(getpid(), SIGSTOP);
-            }
             if (execvp_ignore_redirect(tokens[0], tokens, tokens_length) == -1) {
                 perror("execvp failed");
                 /*
@@ -1077,54 +1070,6 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
 
             // Store the read end for the next iteration's input
             *prev_pipe_read_fd = pipefd[0];
-        }
-
-        /* TODO: solve the problem:
-        When no syscall is blocked, next command isn't continuing execution and just waiting for the input from previous command
-        Possible cause: unclosed pipe
-        Proposed solution: close pipe in the tracer (probably tracer and main process must close pipes separately in a different manner)
-        Idea: change approach, create new function, that will manage tracer and tracee together,
-        In the main loop of the pipeline on each iteration create a pipe, pass it to that big function (that manages tracer and tracee)
-        In that function close pipe as the tracer, and in the main loop (at the end of iteration) cloase and redirect the pipe as parent
-        */ 
-
-        if (global_state.mode == SANDBOX) {
-            if (!is_single && !is_last) {
-                // 1. Close the write end (used by the Tracee, but Tracer doesn't need its copy)
-                close(pipefd[1]);
-
-                // 2. Close the read end (used by the *next* command, but Tracer doesn't need its copy)
-                close(pipefd[0]); // <--- This is the copy we are discussing
-            }
-        }
-
-        if (global_state.mode == SANDBOX) {
-            Trace_result tracer_result = run_tracer(*pid, group_id);
-
-            int tracee_status;
-            waitpid(*pid, &tracee_status, 0);
-
-            if (tracer_result == BLOCKED_SYSCALL) {
-                //fprintf(stderr, "Syscall was blocked by tracer!\n");
-                _exit(SUCCESS);
-            }
-            if (tracer_result != SUCCESS) {
-                _exit(tracer_result);
-            }
-            if (WIFEXITED(tracee_status)) {
-                 // Tracing succeeded, and Tracee exited normally (status 0-255).
-                _exit(WEXITSTATUS(tracee_status));
-            } else if (WIFSIGNALED(tracee_status)) {
-                if (tracer_result == 0) {
-                    _exit(0); // most likely success
-                } else{
-                    _exit(128 + WTERMSIG(tracee_status)); // program actually was terminated by a signal
-                }
-            } else {
-                 // Fallback for unexpected status (e.g., still stopped).
-                _exit(1); 
-            }
-            _exit(tracer_result);
         }
     }
 }
@@ -1243,15 +1188,6 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
                 // Store the read end for the next iteration's input
                 //*prev_pipe_read_fd = pipefd[0];
             }
-
-            /* TODO: solve the problem:
-            When no syscall is blocked, next command isn't continuing execution and just waiting for the input from previous command
-            Possible cause: unclosed pipe
-            Proposed solution: close pipe in the tracer (probably tracer and main process must close pipes separately in a different manner)
-            Idea: change approach, create new function, that will manage tracer and tracee together,
-            In the main loop of the pipeline on each iteration create a pipe, pass it to that big function (that manages tracer and tracee)
-            In that function close pipe as the tracer, and in the main loop (at the end of iteration) cloase and redirect the pipe as parent
-            */ 
 
             Trace_result tracer_result = run_tracer(tracee_pid, group_id);
             int tracee_status;
@@ -1441,7 +1377,6 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
     }
 
     // it's a pipeline of commands
-    // TODO: add syscall checking with sandbox to pipeline, test
     pid_t pids[num_cmds]; // To store all child PIDs for later waiting
 
     pid_t group_id = start_dummy_leader();
