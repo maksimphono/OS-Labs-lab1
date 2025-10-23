@@ -14,7 +14,7 @@ esh: esh.c
 
 mem:
 	/usr/bin/gcc -Wall -Wextra -g esh.c -o esh_mem
-	valgrind --leak-check=full --show-leak-kinds=all ./esh_mem
+	valgrind --leak-check=full --show-leak-kinds=all ./esh_mem 2> valgrind_report.txt
 	rm esh_mem
 
 clean:

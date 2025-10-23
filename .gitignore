@@ -6,3 +6,4 @@ hello.c
 killme.c
 sym.c
 ru
+valgrind*
