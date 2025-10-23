@@ -453,6 +453,90 @@ u_int32_t count_tokens(char* command, char separator) {
 
 #define min(a, b) ((a < b)?a:b)
 
+Token_t* tokenize_with_spaces(char* command, u_int32_t* tokens_len, const char separator) {
+    bool state_reading_string = false;
+    bool state_reading_token = false;
+    u_int32_t token_start = 0, token_end = 0;
+    u_int32_t command_len = strlen(command);
+    const u_int32_t DEFAULT_BUFFER_LENGTH = 20;
+    char* buffer = (char*)malloc((DEFAULT_BUFFER_LENGTH + 1) * sizeof(char));
+    Token_t* tokens;
+
+    *tokens_len = 0;
+    for (u_int32_t i = 0; i < strlen(command); i++) {
+        if (command[i] == separator) {
+            if (state_reading_string == false && state_reading_token == true) {
+                // finishing to read a token
+                (*tokens_len)++;
+                state_reading_token = false;
+            }
+            continue;
+        } else {
+            if (state_reading_token == false)
+                // starting to read a token
+                state_reading_token = true;
+            if (command[i] == '\"') 
+                state_reading_string = !state_reading_string;
+        }
+    }
+    if (state_reading_string) {
+        // string was never closed
+        print_invalid_syntax();
+        return NULL;
+    }
+    if (state_reading_token) (*tokens_len)++;
+
+    printf("Tokens = %d\n", *tokens_len);
+
+    tokens = (Token_t*)malloc((*tokens_len + 1) * sizeof(Token_t));
+    u_int32_t tokens_num = 0;
+
+    state_reading_token = false;
+    state_reading_string = false;
+    u_int32_t i = 0;
+    for (i = 0; i < command_len; i++) {
+        if (command[i] == separator) {
+            if (state_reading_string == false && state_reading_token == true) {
+                // finishing to read a token
+                token_end = i;
+                printf("Trying to copy {%d, %d}\n", token_start, token_end);
+                tokens[tokens_num] = (Token_t)malloc((token_end - token_start + 1) * sizeof(char));
+                memcpy(tokens[tokens_num], command + token_start, token_end - token_start);
+                tokens[tokens_num][token_end - token_start] = '\0';
+                tokens_num++;
+                token_end = token_start = 0;
+                state_reading_token = false;
+            }
+            continue;
+        } else {
+            if (state_reading_token == false)
+                // starting to read a token
+                token_start = i;
+            // string encountered
+            state_reading_token = true;
+            if (command[i] == '\"') 
+                state_reading_string = !state_reading_string;
+        }
+    }
+
+    if (state_reading_token) {
+        token_end = i;
+        tokens[tokens_num] = (Token_t)malloc((token_end - token_start + 1) * sizeof(char));
+        memcpy(tokens[tokens_num], command + token_start, token_end - token_start);
+        tokens[tokens_num][token_end - token_start] = '\0';
+    }
+
+    for (i = 0; i < *tokens_len; i++) {
+        printf("Token: %s\n", tokens[i]);
+    }
+
+    
+
+    free(buffer);
+
+    return NULL;
+}
+
 // Will return list of tokens after separating the string by the separator character
 // Preserves initial string in it's original state
 Token_t* tokenize_limit(char* command, u_int32_t* tokens_len, const char separator, u_int32_t limit) {
@@ -639,11 +723,11 @@ Token_t* read_rules_from_file(Token_t filename) {
     }
 
     u_int32_t arguments_number = 0;
-    char* arguments[] = {NULL, NULL, NULL, NULL, NULL, NULL};
+    char* arguments[] = {NULL, NULL, NULL, NULL, NULL, NULL}; // 6 arguments to every rules entry
     char* line = NULL;
     size_t line_length = 0;
     const char* line_pattern = "^deny:\\w+\\s*";
-    const char* arg_pattern = "arg\\d+=[^\\s]+";
+    const char* arg_pattern = "(arg\\d+=\".+?\")|(arg\\d+=[^\\s^\"]+)";
     ssize_t bytes_read = 0;
 
     while (bytes_read != EOF) {
@@ -1468,7 +1552,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
  ██    ██  ▄██  ██▄   ▄▄██▄▄   ██   ███ 
  ▀▀    ▀▀  ▀▀    ▀▀   ▀▀▀▀▀▀   ▀▀   ▀▀▀ 
 */
-int main(int arg_n, char** arg_vc) {
+int _main(int arg_n, char** arg_vc) {
     char* raw_command = NULL;
     CommandExecutionResult_t result = DEFAULT_EXECUTION_RESULT;
 
@@ -1503,5 +1587,11 @@ int main(int arg_n, char** arg_vc) {
     }
     clean_syscall_rules();
 
+    return 0;
+}
+
+int main() {
+    u_int32_t len = 0;
+    tokenize_with_spaces("\"3\" \"djdmnfj 1\" \"\"", &len, ' '); //   jieieie   \" dkdk   jkejkej  ek\"
     return 0;
 }
