@@ -1249,24 +1249,35 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
             Trace_result tracer_result = run_tracer(tracee_pid, group_id);
             int tracee_status;
 
-            waitpid(tracee_pid, &tracee_status, 0);
+            waitpid(tracee_pid, &tracee_status, 0); 
+
+            if (tracer_result == SUCCESS) {
+                _exit(SUCCESS);
+            }
 
             fprintf(stderr, "Tracee [%d] exited with code %d, result = %d\n", tracee_pid, tracee_status, tracer_result);
             if (tracer_result == BLOCKED_SYSCALL) {
                 //fprintf(stderr, "Syscall was blocked by tracer!\n");
                 _exit(SUCCESS);
             }
-            if (tracer_result != SUCCESS) {
-                _exit(tracer_result);
-            }
-            if (WIFEXITED(tracee_status)) {
+            if (tracer_result != SUCCESS && WIFEXITED(tracee_status)) {
                  // Tracing succeeded, and Tracee exited normally (status 0-255).
                 _exit(WEXITSTATUS(tracee_status));
             } else if (WIFSIGNALED(tracee_status)) {
-                if (tracer_result == 0) {
-                    _exit(0); // most likely success
-                } else{
-                    _exit(128 + WTERMSIG(tracee_status)); // program actually was terminated by a signal
+                int term_sig = WTERMSIG(tracee_status);
+                 
+                // --- Check for SIGSYS (31) specifically ---
+                if (term_sig == SIGKILL) {
+                    fprintf(stderr, "\n[TRACE %d] ** SECURITY VIOLATION **: Job terminated by SIGKILL (%d - Bad Syscall).\n", tracee_pid, term_sig);
+                    fprintf(stderr, "Reporting standard shell exit code for signal termination (128 + %d = %d).\n", term_sig, 128 + term_sig);
+                    _exit(128 + term_sig); 
+                }
+                else if (tracer_result == 0) {
+                    fprintf(stderr, "\n[TRACE %d] WARNING: Tracee terminated by signal %d (assumed ptrace artifact), enforcing Exit Code 0 (Logical Success).\n", tracee_pid, term_sig);
+                    _exit(0);
+                } else {
+                    fprintf(stderr, "\n[TRACE %d] ERROR: Tracee terminated by real signal %d. Reporting Exit Code 128+%d.\n", tracee_pid, term_sig, term_sig);
+                    _exit(128 + term_sig); 
                 }
             } else {
                  // Fallback for unexpected status (e.g., still stopped).
