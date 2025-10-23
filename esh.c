@@ -463,14 +463,14 @@ Token_t* tokenize_limit(char* command, u_int32_t* tokens_len, const char separat
     u_int32_t command_len = strlen(command);
     const char sep[] = {separator, '\0'};
     u_int32_t id = 0;
-    u_int32_t* zero_ids = (u_int32_t*)malloc(tokens_length * sizeof(u_int32_t));
+    u_int32_t* zero_ids = (u_int32_t*)malloc((tokens_length + 1) * sizeof(u_int32_t));
 
     Token_t token = strtok(command, sep);
     zero_ids[id++] = strlen(token);
     u_int32_t i = 0;
 
     while (token != NULL && i < limit) {
-        tokens[i] = (Token_t)malloc(strlen(token) * sizeof(char));
+        tokens[i] = (Token_t)malloc((strlen(token) + 1) * sizeof(char));
         strcpy(tokens[i], token);
 
         token = strtok(NULL, sep);
@@ -541,11 +541,11 @@ bool print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
     //puts("print_blocked_syscall_arguments");
     //fflush(stdout);
 
-    memset(buffer, 0, DEFAULT_BUFER_LEN + 1);
+    //memset(buffer, '\0', DEFAULT_BUFER_LEN + 1);
 
     // collect arguments in form of arrays of strings
     for (i = 0; types[i] != ___NONE_TYPE && i < 6; i++) {
-        memset(buffer, 0, buf_len);
+        memset(buffer, '\0', DEFAULT_BUFER_LEN + 1);
         buf_len = 0;
         
         switch(types[i]) {
