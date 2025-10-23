@@ -279,7 +279,7 @@ int execvp_ignore_redirect(Token_t command, Token_t* tokens, u_int32_t tokens_le
 
 // Waits for child process to finish execution, analyzes exit code
 // and print corresponding error message if necessary
-void wait_child_finish(int pid) {
+void wait_child_finish(int pid, bool* blocked_syscall) {
     int status;
     if (waitpid(pid, &status, 0) == -1 && errno != ECHILD) {
         perror("waitpid error");
@@ -304,6 +304,11 @@ void wait_child_finish(int pid) {
     // NOTE: don't know if this check is really necessary 
     else if (WIFSIGNALED(status)) {
         // The process was terminated by a signal (e.g., kill, Ctrl+C)
+        printf("Blocked syscall = %d\n", *blocked_syscall);
+        if (status == SIGKILL) { // command was terminated because of blocked syscall in the pipeline
+            printf("Child (PID %d) blocked syscall acknowledged.\n", pid);
+            return;
+        }
         printf("Child (PID %d) terminated by signal %d.\n", pid, WTERMSIG(status));
         print_execution_error();
     }
@@ -1122,7 +1127,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
     }
 }
 
-void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, int pipefd[2], bool is_last, bool is_single, pid_t group_id) {
+void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecutionResult_t* execution_result, int* pid, int* prev_pipe_read_fd, int pipefd[2], bool is_last, bool is_single, pid_t group_id, bool* syscall_was_blocked) {
     *pid = fork(); // creating Tracer process, now Main process will wait for it to finish execution
 
     if (*pid == -1) {
@@ -1258,6 +1263,7 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
             fprintf(stderr, "Tracee [%d] exited with code %d, result = %d\n", tracee_pid, tracee_status, tracer_result);
             if (tracer_result == BLOCKED_SYSCALL) {
                 //fprintf(stderr, "Syscall was blocked by tracer!\n");
+                *syscall_was_blocked = true;
                 _exit(SUCCESS);
             }
             if (tracer_result != SUCCESS && WIFEXITED(tracee_status)) {
@@ -1313,13 +1319,14 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
     } else {
         int pid;
         int prev_pipe_read_fd = STDIN_FILENO;
+        bool syscall_was_blocked = false;
 
         if (global_state.mode == SANDBOX) {
             int pipefd[2];
             trace_custom_command(
                 tokens, tokens_length, execution_result, 
                 &pid, &prev_pipe_read_fd, pipefd,
-                true, IS_SINGLE_COMMAND, 0
+                true, IS_SINGLE_COMMAND, 0, &syscall_was_blocked
             );
         } else{
             execute_custom_command(
@@ -1329,7 +1336,7 @@ CommandExecutionResult_t* execute_single_command(char* command, CommandExecution
             );
         }
 
-        wait_child_finish(pid);
+        wait_child_finish(pid, &syscall_was_blocked);
     }
     clean_tokens(tokens, tokens_length);
 
@@ -1398,7 +1405,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
 
     Token_t* tokens = tokenize_limit(raw_command, &len, ' ', 2);
     if (strcmp(tokens[0], cmd_handler_map[cmd_handler_map_size - 1].cmd) == 0) {
-        // first instruction is a "sandbox"
+        // first instruction perris a "sandbox"
 
         if (len < 2) {
             print_invalid_syntax();
@@ -1431,6 +1438,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
     // it's a pipeline of commands
     // TODO: add syscall checking with sandbox to pipeline, test
     pid_t pids[num_cmds]; // To store all child PIDs for later waiting
+    bool syscall_was_blocked = false;
 
     pid_t group_id = start_dummy_leader();
     printf("Started leader %d\n", group_id);
@@ -1456,7 +1464,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
             trace_custom_command(
                 tokens, tokens_length, result, 
                 &pids[i], &prev_pipe_read_fd, pipefd,
-                (i < num_cmds - 1), IS_NOT_SINGLE_COMMAND, group_id
+                (i < num_cmds - 1), IS_NOT_SINGLE_COMMAND, group_id, &syscall_was_blocked
             );
             if (pids[i] == -1) {
                 if (prev_pipe_read_fd != STDIN_FILENO) 
@@ -1493,7 +1501,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
     }
 
     for (u_int32_t j = 0; j < num_cmds; j++) {
-        wait_child_finish(pids[j]);
+        wait_child_finish(pids[j], &syscall_was_blocked);
     }
 
     if (group_id > 0) {
@@ -1501,7 +1509,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
         fprintf(stderr, "\n[PGID] Killing permanent dummy leader (PID %d) now that the job is finished.\n", group_id);
         // Use SIGKILL to terminate the sleep process quickly
         if (kill(group_id, SIGKILL) == -1 && errno != ESRCH) {
-             perror("kill dummy leader failed");
+            perror("kill dummy leader failed");
         }
         // Wait for it to be reaped to avoid zombies
         waitpid(group_id, &status, 0); 
