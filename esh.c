@@ -900,12 +900,24 @@ void handle_buildin_cd(Token_t* tokens, u_int32_t tokens_leng) {
         print_invalid_syntax();
         return;
     }
+    char* path_with_home = NULL;
     char* path = tokens[1];
+
+    if (path[0] == '~') {
+        // home directory
+        char* home_dir = getenv("HOME");
+        path_with_home = (char*)malloc((strlen(home_dir) + strlen(path)) * sizeof(char));
+        strcpy(path_with_home, home_dir);
+        strcpy(path_with_home + strlen(home_dir), path + 1);
+        path = path_with_home;
+    }
+
     setenv("PWD", path, 1);
 
     if (chdir(path) == -1) {
         print_execution_error();
     }
+    if (path_with_home != NULL) free(path_with_home);
 }
 
 void handle_buildin_env(Token_t* tokens,  u_int32_t tokens_leng) {
