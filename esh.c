@@ -768,7 +768,7 @@ char* read_command_from_terminal() {
     char* processed_raw_command = NULL;
     size_t command_length = 0;
     ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
-    const char* pattern = "^(\\s*\\|+)|(\\|+\\s*\\|+)|(<+)|(>{2,})|(\\|+\\s*)$"; // multiple pipes in row or spaces between pipes
+    const char* pattern = "^(\\s*\\|+)|(\\|+\\s*\\|+)|(\\|+\\s*>+)|(>+\\s*\\|+)|(<+)|(>{2,})|(\\|+\\s*)$"; // multiple pipes in row or spaces between pipes
 
     if (check_regex(raw_command, pattern) == 0) {
         print_invalid_syntax();
