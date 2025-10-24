@@ -439,6 +439,18 @@ void cleanup(char* raw_command){
     if (raw_command != NULL)
         free(raw_command);
 }
+
+bool check_command(char* raw_command) {
+    const char* pattern = "^(\\s*\\|+)|(\\|+\\s*\\|+)|(\\|+\\s*>+)|(>+\\s*\\|+)|(<+)|(>{2,})|(\\|+\\s*)$"; // multiple pipes in row or spaces between pipes
+
+    if (check_regex(raw_command, pattern) == 0) {
+        print_invalid_syntax();
+        free(raw_command);
+        return false;
+    }
+
+    return true;
+}
 /*
  ▄▄▄▄▄▄▄▄    ▄▄▄▄    ▄▄   ▄▄▄  ▄▄▄▄▄▄▄▄  ▄▄▄   ▄▄    ▄▄▄▄   
  ▀▀▀██▀▀▀   ██▀▀██   ██  ██▀   ██▀▀▀▀▀▀  ███   ██  ▄█▀▀▀▀█  
@@ -773,6 +785,7 @@ char* read_command_from_terminal(Token_t** lines, u_int32_t* lines_num) {
     char* raw_command = NULL;
     char* processed_raw_command = NULL;
     const char* NEW_LINE_SYMBOL = "\\n";
+    bool state_reading_expression = false;
     size_t command_length = 0;
     ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
     if (bytes_read == -1) {
@@ -780,14 +793,6 @@ char* read_command_from_terminal(Token_t** lines, u_int32_t* lines_num) {
         return NULL;
     }
     //printf("Read command: %s\n", raw_command);
-    const char* pattern = "^(\\s*\\|+)|(\\|+\\s*\\|+)|(\\|+\\s*>+)|(>+\\s*\\|+)|(<+)|(>{2,})|(\\|+\\s*)$"; // multiple pipes in row or spaces between pipes
-
-    if (check_regex(raw_command, pattern) == 0) {
-        print_invalid_syntax();
-        free(raw_command);
-        return NULL;
-    }
-
     processed_raw_command = (char*)malloc((bytes_read + 1) * sizeof(char));
 
     char* src = raw_command;
@@ -833,7 +838,7 @@ char* read_command_from_terminal(Token_t** lines, u_int32_t* lines_num) {
         *lines = (Token_t*)malloc((*lines_num + 1) * sizeof(Token_t));
         // printf("Read command: %s\n", processed_raw_command);
 
-        Token_t token = strtok(processed_raw_command, NEW_LINE_SYMBOL);
+        Token_t token = strtok(processed_raw_command, "\\n");
 
         u_int32_t i = 0;
 
@@ -841,7 +846,7 @@ char* read_command_from_terminal(Token_t** lines, u_int32_t* lines_num) {
             (*lines)[i] = (Token_t)malloc((strlen(token) + 1) * sizeof(char));
             strcpy((*lines)[i], token);
 
-            token = strtok(NULL, NEW_LINE_SYMBOL);
+            token = strtok(NULL, "\\n");
             i++;
         }
 
@@ -1617,7 +1622,11 @@ int main(int arg_n, char** arg_vc) {
 
         if (raw_command != NULL){
             //execute_single_command(raw_command, &result);
-            execute_commands_worflow(raw_command, &result);
+            if (check_command(raw_command) == false){
+                print_invalid_syntax();
+            } else {
+                execute_commands_worflow(raw_command, &result);
+            }
         }
 
         if (result.global_error) {
