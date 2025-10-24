@@ -702,7 +702,6 @@ bool print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
  ▀▀    ▀▀▀ ▀▀▀▀▀▀▀▀  ▀▀    ▀▀  ▀▀▀▀▀     ▀▀▀▀▀▀▀▀  ▀▀    ▀▀▀  ▀▀▀▀▀  
 */
 
-// TODO: read strings values (within \" and \")
 Token_t* read_rules_from_file(Token_t filename) {
     Token_t* rules = NULL;
     u_int32_t rules_len = 0;
@@ -762,7 +761,6 @@ Token_t* read_rules_from_file(Token_t filename) {
     fclose(rules_file);
 }
 
-// TODO: add pattern cheking for expreassion like "echo 1 > | a.txt"
 char* read_command_from_terminal() {
     char* raw_command = NULL;
     char* processed_raw_command = NULL;
@@ -933,7 +931,6 @@ bool check_rules(struct user_regs_struct regs){
     reg_t syscall_num = regs.orig_rax; // Syscall number is stored in orig_rax (x86_64)
     reg_t arguments[] = {regs.rdi};
 
-            // Print to stderr or /dev/tty to bypass pipeline redirection
     if (get_rules_for_syscall_id(syscall_num) != NULL && 
         *get_rules_for_syscall_id(syscall_num) != NULL
     ) return true;
@@ -942,7 +939,7 @@ bool check_rules(struct user_regs_struct regs){
 // TODO: refactor this
 Trace_result run_tracer(pid_t pid, pid_t group_id) {
     int status;
-    bool in_syscall = false; // 0=waiting for entry, 1=waiting for exit
+    bool in_syscall = false;
 
     // Wait for the child to stop (first stop is right after PTRACE_TRACEME)
     if (waitpid(pid, &status, 0) == -1) {
@@ -1004,29 +1001,29 @@ Trace_result run_tracer(pid_t pid, pid_t group_id) {
             }
                 //fprintf(stderr, "\n[TRACE %d] Entry: %ld (%ld)", pid, syscall_num, *get_rules_for_syscall_id(syscall_num));
 
-            in_syscall = true; // Now we are waiting for the exit
+            in_syscall = true; 
         } 
         
         else {
-            long return_value = regs.rax; // Return value is stored in rax (x86_64)
+            long return_value = regs.rax; 
 
             //fprintf(stderr, " -> Ret: %ld", return_value);
             
-            in_syscall = false; // Now we are waiting for the next entry
+            in_syscall = false; 
         }
         
         // Resume execution and wait for the next syscall stop
         if (ptrace(PTRACE_SYSCALL, pid, 0, 0) == -1) {
             perror("PTRACE_SYSCALL failed");
-            // If PTRACE_SYSCALL fails, we break the loop, but run_tracer needs to signal failure
-            // We rely on the final return 0 if the loop finishes successfully.
-            // If the break occurs, the final waitpid outside the loop will handle termination.
+            
+            
+            
             break; 
         }
         
         // Wait for the tracee to stop again (either due to syscall or termination)
         if (waitpid(pid, &status, 0) == -1) {
-            // A waitpid failure is a critical tracing error
+            
             perror("tracer subsequent waitpid failed");
             return UNKNOWN_ERROR;
         }
@@ -1041,7 +1038,7 @@ Trace_result run_tracer(pid_t pid, pid_t group_id) {
 
     fprintf(stderr, "\n[TRACE] Exiting the trace gracefully. \n");
     fflush(stderr);
-    // If we exit the while loorfp cleanly, return 0
+    
     return SUCCESS;
 }
 
@@ -1139,8 +1136,8 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         }
         
         if (!is_single && is_last) {
-            // Parent MUST close the write end of the new pipe immediately.
-            // This prevents the child (writer) from hanging the next command (reader).
+            
+            
             close(pipefd[1]); 
 
             // Store the read end for the next iteration's input
@@ -1168,7 +1165,7 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
             }
         }
             //write_to_terminal("Tracer\n");
-            // Will execute the command, inspect it and wait for it to finish execution internally
+            
         if (is_single) {
             pipefd[0] = STDIN_FILENO;
             pipefd[1] = STDOUT_FILENO;
@@ -1207,7 +1204,7 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
                 if (dup2(pipefd[1], STDOUT_FILENO) == -1) {
                     _exit(1);
                 }
-                // Child closes its inherited copies of the current pipe's FDs
+                
                 close(pipefd[1]); // Close write end (copied to FD 1)
                 close(pipefd[0]); // Close read end (not needed by writer)
             }
@@ -1256,12 +1253,12 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
             }
 
             if (!is_single && is_last) {
-                // Parent MUST close the write end of the new pipe immediately.
-                // This prevents the child (writer) from hanging the next command (reader).
+                
+                
                 close(pipefd[1]); 
                 close(pipefd[0]);
-                // Store the read end for the next iteration's input
-                //*prev_pipe_read_fd = pipefd[0];
+                
+                
             }
 
             Trace_result tracer_result = run_tracer(tracee_pid, group_id);
@@ -1280,12 +1277,12 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
                 _exit(SUCCESS);
             }
             if (tracer_result != SUCCESS && WIFEXITED(tracee_status)) {
-                 // Tracing succeeded, and Tracee exited normally (status 0-255).
+                // Tracing succeeded, and Tracee exited normally (status 0-255).
                 _exit(WEXITSTATUS(tracee_status));
             } else if (WIFSIGNALED(tracee_status)) {
                 int term_sig = WTERMSIG(tracee_status);
                  
-                // --- Check for SIGSYS (31) specifically ---
+                
                 if (term_sig == SIGKILL) {
                     fprintf(stderr, "\n[TRACE %d] ** SECURITY VIOLATION **: Job terminated by SIGKILL (%d - Bad Syscall).\n", tracee_pid, term_sig);
                     fprintf(stderr, "Reporting standard shell exit code for signal termination (128 + %d = %d).\n", term_sig, 128 + term_sig);
@@ -1302,7 +1299,7 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
                     _exit(128 + term_sig); 
                 }
             } else {
-                 // Fallback for unexpected status (e.g., still stopped).
+                // Fallback for unexpected status (e.g., still stopped).
                 _exit(1); 
             }
             _exit(tracer_result);
@@ -1389,17 +1386,17 @@ pid_t start_dummy_leader() {
     }
 
     if (pid == 0) {
-        // --- CHILD PROCESS (Dummy Leader) ---
-        // ** PGID SETUP: BECOME THE GROUP LEADER **
+        
+        
         if (setpgid(0, 0) == -1) {
             perror("setpgid(0,0) failed in dummy leader");
             _exit(1);
         }
         
-        // Close standard file descriptors to minimize impact and prevent output
+        
         for (int fd = 0; fd < 3; fd++) close(fd); 
         
-        // Execute sleep for a very long time
+        
         char *cmd[] = {"sleep", "9999999", NULL}; 
         if (execvp(cmd[0], cmd) == -1) {
             perror("execvp failed for dummy leader");
@@ -1407,8 +1404,7 @@ pid_t start_dummy_leader() {
         }
     }
     
-    // --- PARENT PROCESS ---
-    return pid; // This PID is the job PGID
+    return pid;
 }
 
 // Executes full pipeline of commands (series of commands, connected by pipes '|')
