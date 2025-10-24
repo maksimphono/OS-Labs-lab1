@@ -458,7 +458,6 @@ Token_t* tokenize_with_spaces(char* command, u_int32_t* tokens_len, const char s
     bool state_reading_token = false;
     u_int32_t token_start = 0, token_end = 0;
     u_int32_t command_len = strlen(command);
-    const u_int32_t DEFAULT_BUFFER_LENGTH = 20;
     Token_t* tokens;
 
     *tokens_len = 0;
@@ -731,7 +730,7 @@ Token_t* read_rules_from_file(Token_t filename) {
         if (strlen(line) < 2 || check_regex(line, line_pattern) != 0) continue;
 
         u_int32_t tokens_length = 0;
-        Token_t* tokens = tokenize(nth_token(line, ':', 1), &tokens_length, ' ');
+        Token_t* tokens = tokenize_with_spaces(nth_token(line, ':', 1), &tokens_length, ' ');
 
         char* syscall_name = tokens[0];
         char** raw_arguments = tokens + 1;
