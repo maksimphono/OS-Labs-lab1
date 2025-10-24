@@ -761,12 +761,14 @@ Token_t* read_rules_from_file(Token_t filename) {
     fclose(rules_file);
 }
 
-char* read_command_from_terminal() {
+char* read_command_from_terminal(Token_t* lines, u_int32_t* lines_num) {
     char* raw_command = NULL;
     char* processed_raw_command = NULL;
+    const char* NEW_LINE_SYMBOL = "\\n";
     size_t command_length = 0;
     ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
     if (bytes_read == -1) {
+        global_state.EXIT_GRACEFULLY = true;
         return NULL;
     }
     //printf("Read command: %s\n", raw_command);
@@ -782,8 +784,10 @@ char* read_command_from_terminal() {
 
     char* src = raw_command;
     char* dest = processed_raw_command;
+    *lines_num = 0;
 
     for (; *src != '\0' && *src != '\n'; src++) {
+        if (memcmp(src, NEW_LINE_SYMBOL, strlen(NEW_LINE_SYMBOL)) == 0) (*lines_num)++;
         if (*src == ' ') {
             if (
                 dest == processed_raw_command || 
@@ -813,8 +817,28 @@ char* read_command_from_terminal() {
         processed_length--;
     }
 
-    processed_raw_command[processed_length] = '\0';
-    // printf("Read command: %s\n", processed_raw_command);
+    printf("Lines num: %d", *lines_num);
+
+    if (*lines_num > 0) {
+        lines = (Token_t*)malloc((*lines_num + 1) * sizeof(Token_t));
+
+        processed_raw_command[processed_length] = '\0';
+        // printf("Read command: %s\n", processed_raw_command);
+
+        Token_t token = strtok(processed_raw_command, NEW_LINE_SYMBOL);
+
+        u_int32_t i = 0;
+
+        while (token != NULL) {
+            lines[i] = (Token_t)malloc((strlen(token) + 1) * sizeof(char));
+            strcpy(lines[i], token);
+
+            token = strtok(NULL, NEW_LINE_SYMBOL);
+            i++;
+        }
+
+        lines[*lines_num] = NULL;
+    }
 
     free(raw_command);
 
@@ -1546,6 +1570,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
 int main(int arg_n, char** arg_vc) {
     char* raw_command = NULL;
     CommandExecutionResult_t result = DEFAULT_EXECUTION_RESULT;
+    u_int32_t lines_num = 0;
 
     init_environment();
 
@@ -1554,7 +1579,7 @@ int main(int arg_n, char** arg_vc) {
 
         //printf("My PID: %d\n", getpid());
         
-        raw_command = read_command_from_terminal();
+        raw_command = read_command_from_terminal(NULL, &lines_num);
 
         if (raw_command != NULL){
             //execute_single_command(raw_command, &result);
@@ -1567,7 +1592,6 @@ int main(int arg_n, char** arg_vc) {
             clean_syscall_rules();
             exit(1);
         } else if (
-            raw_command == NULL || 
             global_state.EXIT_GRACEFULLY
         ) {
             clean_syscall_rules();
