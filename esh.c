@@ -290,7 +290,7 @@ void wait_child_finish(int pid) {
         // 2. Extract the actual exit code (0-255)
         int exit_code = WEXITSTATUS(status);
         if (exit_code != 0) {
-            printf("  -> Child %d exited with Code: %d\n", pid, exit_code);
+            // printf("  -> Child %d exited with Code: %d\n", pid, exit_code);
             switch (exit_code) {
             case 127:
                 print_command_not_found();
@@ -305,10 +305,10 @@ void wait_child_finish(int pid) {
     else if (WIFSIGNALED(status)) {
         // The process was terminated by a signal (e.g., kill, Ctrl+C)
         if (status == SIGKILL) { // command was terminated because of blocked syscall in the pipeline
-            printf("Child (PID %d) blocked syscall acknowledged.\n", pid);
+            // printf("Child (PID %d) blocked syscall acknowledged.\n", pid);
             return;
         }
-        printf("Child (PID %d) terminated by signal %d.\n", pid, WTERMSIG(status));
+        // printf("Child (PID %d) terminated by signal %d.\n", pid, WTERMSIG(status));
         print_execution_error();
     }
 
@@ -348,8 +348,8 @@ void write_to_terminal(const char *message) {
 
     if (tty_fd == -1) {
                         perror("Error opening /dev/tty. Falling back to stderr");
-        fprintf(stderr, "[Fallback Message]: %s\n", message);
-        fflush(stderr);
+        // fprintf(stderr, "[Fallback Message]: %s\n", message);
+        // fflush(stderr);
         return;
     }
 
@@ -497,7 +497,7 @@ Token_t* tokenize_with_spaces(char* command, u_int32_t* tokens_len, const char s
             if (state_reading_string == false && state_reading_token == true) {
                 // finishing to read a token
                 token_end = i;
-                printf("Trying to copy {%d, %d}\n", token_start, token_end);
+                // printf("Trying to copy {%d, %d}\n", token_start, token_end);
                 tokens[tokens_num] = (Token_t)malloc((token_end - token_start + 1) * sizeof(char));
                 memcpy(tokens[tokens_num], command + token_start, token_end - token_start);
                 tokens[tokens_num][token_end - token_start] = '\0';
@@ -592,7 +592,7 @@ Token_t nth_token(char* string, char separator, u_int32_t n) {
 void clean_tokens(Token_t* tokens, u_int32_t tokens_length) {
     for (u_int32_t i = 0; i < tokens_length; i++) {
         if (tokens[i] != NULL) {
-            printf("Freeing: %s\n", tokens[i]);
+            // printf("Freeing: %s\n", tokens[i]);
             free(tokens[i]);
         }
     }
@@ -672,7 +672,7 @@ bool print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
     // check if syscall arguments actually are forbidden
     for (i = 0; i < argument_num && (*get_rules_for_syscall_id(syscall_num))[i] != NULL; i++) {
         char* forbidden_value = (*get_rules_for_syscall_id(syscall_num))[i];
-        printf("Forbidden: %s, got: %s\n", forbidden_value, str_arguments[i]);
+        // printf("Forbidden: %s, got: %s\n", forbidden_value, str_arguments[i]);
         if (strcmp(forbidden_value, str_arguments[i]) != 0) {
             must_be_blocked = false; // single mismatch mean that syscall should not be blocked
             break;
@@ -736,17 +736,17 @@ Token_t* read_rules_from_file(Token_t filename) {
         arguments_number = 0;
 
         if (raw_arguments != NULL) {
-            puts("Arguments:");
+            // puts("Arguments:");
             for (u_int32_t i = 1; i < tokens_length; i++){
                 check_regex(tokens[i], arg_pattern);
                 arguments[i - 1] = nth_token(tokens[i], '=', 1);
                 arguments_number++;
-                printf("%s ", arguments[i - 1]);
+                // printf("%s ", arguments[i - 1]);
             }
-            printf("\nGot %d arguments\n", arguments_number);
+            // printf("\nGot %d arguments\n", arguments_number);
             fflush(stdout);
         } else {
-            printf("raw_arguments = NULL\n");
+            // printf("raw_arguments = NULL\n");
             fflush(stdout);
         }
 
@@ -810,7 +810,7 @@ char* read_command_from_terminal() {
     }
 
     processed_raw_command[processed_length] = '\0';
-    printf("Read command: %s\n", processed_raw_command);
+    // printf("Read command: %s\n", processed_raw_command);
 
     free(raw_command);
 
@@ -845,14 +845,14 @@ void handle_buildin_cd(Token_t* tokens, u_int32_t tokens_leng) {
 }
 
 void handle_buildin_env(Token_t* tokens,  u_int32_t tokens_leng) {
-    printf("Do env\n");
+    // printf("Do env\n");
     for (char** env_var = __environ; *env_var != NULL; env_var++) {
         puts(*env_var);
     }
 }
 
 void handle_buildin_export(Token_t* tokens, u_int32_t tokens_leng) {
-    printf("Do export\n");
+    // printf("Do export\n");
     if (tokens_leng < 2) {
         print_invalid_syntax();
         return;
@@ -880,7 +880,7 @@ void handle_buildin_sandbox(Token_t* tokens, u_int32_t tokens_leng) {
         print_invalid_syntax();
     }
 
-    puts("Executing sandbox");
+    // puts("Executing sandbox");
     read_rules_from_file(tokens[1]);
 
     global_state.mode = SANDBOX;
@@ -967,8 +967,8 @@ Trace_result run_tracer(pid_t pid, pid_t group_id) {
                 *get_rules_for_syscall_id(syscall_num) != NULL
             ){
                 // syscall propably should be blocked
-                fprintf(stdout, "\n[TRACE %d] syscall %s\n", pid, get_name_for_syscall_id(syscall_num));
-                fflush(stderr);
+                // fprintf(stdout, "\n[TRACE %d] syscall %s\n", pid, get_name_for_syscall_id(syscall_num));
+                // fflush(stderr);
                 bool must_be_blocked = print_blocked_syscall_arguments(syscall_num, pid, regs);
 
                 if (must_be_blocked){
@@ -1030,14 +1030,14 @@ Trace_result run_tracer(pid_t pid, pid_t group_id) {
 
         // If the child terminated, exit the tracing loop
         if (WIFEXITED(status) || WIFSIGNALED(status)) {
-            fprintf(stderr, "\n[TRACE %d] Command terminated.\n", pid);
-            fflush(stderr);
+            // fprintf(stderr, "\n[TRACE %d] Command terminated.\n", pid);
+            // fflush(stderr);
             break;
         }
     }
 
-    fprintf(stderr, "\n[TRACE] Exiting the trace gracefully. \n");
-    fflush(stderr);
+    // fprintf(stderr, "\n[TRACE] Exiting the trace gracefully. \n");
+    // fflush(stderr);
     
     return SUCCESS;
 }
@@ -1070,7 +1070,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
     }
 
     if (IS_CHILD(*pid)) {
-        printf("Child %s\n", tokens[0]);
+        // printf("Child %s\n", tokens[0]);
         if (group_id > 0) {
             if (setpgid(0, group_id) == -1) { // add child process to the process group
                 perror("Tracer setpgid to job_pgid failed");
@@ -1181,7 +1181,7 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
         }
 
         if (IS_CHILD(tracee_pid)) { // TRACEE
-            printf("Child %s\n", tokens[0]);
+            // printf("Child %s\n", tokens[0]);
             if (group_id > 0) {
                 if (setpgid(0, group_id) == -1) { // add child process to the process group
                     perror("Tracer setpgid to job_pgid failed");
@@ -1270,8 +1270,8 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
                 _exit(SUCCESS);
             }
 
-            fprintf(stderr, "Tracee [%d] exited with code %d, result = %d\n", tracee_pid, tracee_status, tracer_result);
-            fflush(stderr);
+            // fprintf(stderr, "Tracee [%d] exited with code %d, result = %d\n", tracee_pid, tracee_status, tracer_result);
+            // fflush(stderr);
             if (tracer_result == BLOCKED_SYSCALL) {
                 //fprintf(stderr, "Syscall was blocked by tracer!\n");
                 _exit(SUCCESS);
@@ -1284,18 +1284,18 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
                  
                 
                 if (term_sig == SIGKILL) {
-                    fprintf(stderr, "\n[TRACE %d] ** SECURITY VIOLATION **: Job terminated by SIGKILL (%d - Bad Syscall).\n", tracee_pid, term_sig);
-                    fprintf(stderr, "Reporting standard shell exit code for signal termination (128 + %d = %d).\n", term_sig, 128 + term_sig);
-                    fflush(stderr);
+                    // fprintf(stderr, "\n[TRACE %d] ** SECURITY VIOLATION **: Job terminated by SIGKILL (%d - Bad Syscall).\n", tracee_pid, term_sig);
+                    // fprintf(stderr, "Reporting standard shell exit code for signal termination (128 + %d = %d).\n", term_sig, 128 + term_sig);
+                    // fflush(stderr);
                     _exit(128 + term_sig); 
                 }
                 else if (tracer_result == 0) {
-                    fprintf(stderr, "\n[TRACE %d] WARNING: Tracee terminated by signal %d (assumed ptrace artifact), enforcing Exit Code 0 (Logical Success).\n", tracee_pid, term_sig);
-                    fflush(stderr);
+                    // fprintf(stderr, "\n[TRACE %d] WARNING: Tracee terminated by signal %d (assumed ptrace artifact), enforcing Exit Code 0 (Logical Success).\n", tracee_pid, term_sig);
+                    // fflush(stderr);
                     _exit(0);
                 } else {
-                    fprintf(stderr, "\n[TRACE %d] ERROR: Tracee terminated by real signal %d. Reporting Exit Code 128+%d.\n", tracee_pid, term_sig, term_sig);
-                    fflush(stderr);
+                    // fprintf(stderr, "\n[TRACE %d] ERROR: Tracee terminated by real signal %d. Reporting Exit Code 128+%d.\n", tracee_pid, term_sig, term_sig);
+                    // fflush(stderr);
                     _exit(128 + term_sig); 
                 }
             } else {
@@ -1441,8 +1441,8 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
     if (num_cmds == 1) {
         // it's a single command
         execute_single_command(raw_command, result);
-        puts("Cleaninig tokens");
-        printf("%u, %u", commands[0], raw_command);
+        // puts("Cleaninig tokens");
+        // printf("%u, %u", commands[0], raw_command);
         clean_tokens(commands, num_cmds);
         return result;
     }
@@ -1451,9 +1451,9 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
     pid_t pids[num_cmds]; // To store all child PIDs for later waiting
 
     pid_t group_id = start_dummy_leader();
-    printf("Started leader %d\n", group_id);
+    // printf("Started leader %d\n", group_id);
 
-    printf("Command number: %d\n", num_cmds);
+    // printf("Command number: %d\n", num_cmds);
     for (i = 0; i < num_cmds; i++) {
         //execute_single_command(commands[i], result, &pids[i], &prev_pipe_read_fd, (i < num_cmds - 1));   
         u_int32_t tokens_length;
@@ -1502,7 +1502,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
                 (i < num_cmds - 1), IS_NOT_SINGLE_COMMAND, 0
             );
 
-        puts("Cleaninig tokens");
+        // puts("Cleaninig tokens");
         clean_tokens(tokens, tokens_length);
     }
 
@@ -1516,8 +1516,8 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
 
     if (group_id > 0) {
         int status;
-        fprintf(stderr, "\n[PGID] Killing permanent dummy leader (PID %d) now that the job is finished.\n", group_id);
-        fflush(stderr);
+        // fprintf(stderr, "\n[PGID] Killing permanent dummy leader (PID %d) now that the job is finished.\n", group_id);
+        // fflush(stderr);
         // Use SIGKILL to terminate the sleep process quickly
         if (kill(group_id, SIGKILL) == -1 && errno != ESRCH) {
             perror("kill dummy leader failed");
@@ -1526,7 +1526,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
         waitpid(group_id, &status, 0); 
     }
 
-    puts("Cleaning commands");
+    // puts("Cleaning commands");
     clean_tokens(commands, num_cmds);
     return result;
 }
