@@ -444,8 +444,8 @@ bool check_command(char* raw_command) {
     const char* pattern = "^(\\s*\\|+)|(\\|+\\s*\\|+)|(\\|+\\s*>+)|(>+\\s*\\|+)|(<+)|(>{2,})|(\\|+\\s*)$"; // multiple pipes in row or spaces between pipes
 
     if (check_regex(raw_command, pattern) == 0) {
-        print_invalid_syntax();
-        free(raw_command);
+        //print_invalid_syntax();
+        //free(raw_command);
         return false;
     }
 
