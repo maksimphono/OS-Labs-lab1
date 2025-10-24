@@ -890,7 +890,7 @@ Cmd_Handler_map_entry_t cmd_handler_map[] = {
     {"cd", handle_buildin_cd},
     {"export", handle_buildin_export},
     {"exit", handle_buildin_exit},
-    {"sa", handle_buildin_sandbox}
+    {"sandbox", handle_buildin_sandbox}
     //{"env", handle_buildin_env}
 };
 
