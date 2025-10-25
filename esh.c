@@ -282,7 +282,7 @@ int execvp_ignore_redirect(Token_t command, Token_t* tokens, u_int32_t tokens_le
 void wait_child_finish(int pid) {
     int status;
     if (waitpid(pid, &status, 0) == -1 && errno != ECHILD) {
-        perror("waitpid error");
+        // perror("waitpid error");
         print_execution_error();
     }
 
@@ -347,7 +347,7 @@ void write_to_terminal(const char *message) {
     int tty_fd = open("/dev/tty", O_WRONLY);
 
     if (tty_fd == -1) {
-                        perror("Error opening /dev/tty. Falling back to stderr");
+                        // perror("Error opening /dev/tty. Falling back to stderr");
         // fprintf(stderr, "[Fallback Message]: %s\n", message);
         // fflush(stderr);
         return;
@@ -357,7 +357,7 @@ void write_to_terminal(const char *message) {
         ssize_t bytes_written = write(tty_fd, message, len);
 
     if (bytes_written == -1 || bytes_written < len) {
-                perror("Error writing to /dev/tty");
+                // perror("Error writing to /dev/tty");
     }
     
         close(tty_fd);
@@ -642,7 +642,7 @@ bool print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
             while (c != '\0') {
                 c = ptrace(PTRACE_PEEKDATA, pid, raw_arguments[i] + buf_len * sizeof(char), 0);
                 if (c == -1) {
-                    perror("PTRACE_PEEKDATA error");
+                    // perror("PTRACE_PEEKDATA error");
                     return must_be_blocked;
                 }
                 buf_len++;
@@ -653,7 +653,7 @@ bool print_blocked_syscall_arguments(reg_t syscall_num, pid_t pid, struct user_r
             for (j = 0; j < buf_len; j++) {
                 buffer[j] = ptrace(PTRACE_PEEKDATA, pid, raw_arguments[i] + j * sizeof(char), 0);
                 if (buffer[j] == -1) {
-                    perror("PTRACE_PEEKDATA error");
+                    // perror("PTRACE_PEEKDATA error");
                     return must_be_blocked;
                 }
             }
@@ -836,10 +836,31 @@ void handle_buildin_cd(Token_t* tokens, u_int32_t tokens_leng) {
         print_invalid_syntax();
         return;
     }
+    const u_int32_t PATH_MAX = 200;
+    char* path_with_home = NULL;
     char* path = tokens[1];
-    setenv("PWD", path, 1);
+
+    if (path[0] == '~') {
+        // home directory
+        char* home_dir = getenv("HOME");
+        path_with_home = (char*)malloc((strlen(home_dir) + strlen(path)) * sizeof(char));
+        strcpy(path_with_home, home_dir);
+        strcpy(path_with_home + strlen(home_dir), path + 1);
+        path = path_with_home;
+    }
 
     if (chdir(path) == -1) {
+        print_execution_error();
+    }
+    if (path_with_home != NULL) free(path_with_home);
+
+    char cwd[PATH_MAX];
+    if (getcwd(cwd, sizeof(cwd)) != NULL) {
+        if (setenv("PWD", cwd, 1) != 0) {
+            //perror("[CD] Warning: Failed to update PWD environment variable");
+            print_execution_error();
+        }
+    } else {
         print_execution_error();
     }
 }
@@ -943,12 +964,12 @@ Trace_result run_tracer(pid_t pid, pid_t group_id) {
 
     // Wait for the child to stop (first stop is right after PTRACE_TRACEME)
     if (waitpid(pid, &status, 0) == -1) {
-        perror("tracer initial waitpid failed");
+        // perror("tracer initial waitpid failed");
         return UNKNOWN_ERROR;
     }
 
         if (ptrace(PTRACE_SETOPTIONS, pid, 0, PTRACE_O_TRACESYSGOOD) == -1) {
-        perror("PTRACE_SETOPTIONS failed");
+        // perror("PTRACE_SETOPTIONS failed");
         return UNKNOWN_ERROR;
     }
 
@@ -956,7 +977,7 @@ Trace_result run_tracer(pid_t pid, pid_t group_id) {
         struct user_regs_struct regs;
 
         if (ptrace(PTRACE_GETREGS, pid, 0, &regs) == -1) {
-            perror("PTRACE_GETREGS failed");
+            // perror("PTRACE_GETREGS failed");
             return UNKNOWN_ERROR;
         }
 
@@ -975,7 +996,7 @@ Trace_result run_tracer(pid_t pid, pid_t group_id) {
                     // syscall really should be blocked, exiting
                     if (group_id > 0) {
                         if (kill(-group_id, SIGKILL) == -1) { // killing all other processes in the group instantly
-                            perror("kill(-pgid, SIGSYS) failed");
+                            // perror("kill(-pgid, SIGSYS) failed");
                             // Fallback to exit_group on the tracee if group kill fails (unlikely)
                             regs.orig_rax = 231; regs.rdi = 2;
                             ptrace(PTRACE_SETREGS, pid, 0, &regs);
@@ -987,12 +1008,12 @@ Trace_result run_tracer(pid_t pid, pid_t group_id) {
                     regs.rdi = 1;
 
                     if (ptrace(PTRACE_SETREGS, pid, 0, &regs) == -1) {
-                        perror("PTRACE_SETREGS failed during exit_group substitution");
+                        // perror("PTRACE_SETREGS failed during exit_group substitution");
                         return UNKNOWN_ERROR;
                     }
 
                     if (ptrace(PTRACE_CONT, pid, 0, 0) == -1) {
-                        perror("PTRACE_CONT failed after exit_group substitution");
+                        // perror("PTRACE_CONT failed after exit_group substitution");
                         return 1;
                     }
 
@@ -1014,7 +1035,7 @@ Trace_result run_tracer(pid_t pid, pid_t group_id) {
         
         // Resume execution and wait for the next syscall stop
         if (ptrace(PTRACE_SYSCALL, pid, 0, 0) == -1) {
-            perror("PTRACE_SYSCALL failed");
+            // perror("PTRACE_SYSCALL failed");
             
             
             
@@ -1024,7 +1045,7 @@ Trace_result run_tracer(pid_t pid, pid_t group_id) {
         // Wait for the tracee to stop again (either due to syscall or termination)
         if (waitpid(pid, &status, 0) == -1) {
             
-            perror("tracer subsequent waitpid failed");
+            // perror("tracer subsequent waitpid failed");
             return UNKNOWN_ERROR;
         }
 
@@ -1053,7 +1074,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
 
     if (!is_single && is_last) {
         if (pipe(pipefd) == -1) {
-            perror("pipe creation failed");
+            // perror("pipe creation failed");
             print_execution_error();
             // Attempt to clean up and continue waiting for launched children
             exit(1);
@@ -1063,7 +1084,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
     *pid = fork();
 
     if (*pid == -1) {
-        perror("fork failed");
+        // perror("fork failed");
         print_execution_error();
         // Clean up resources and exit loop
         exit(1);
@@ -1073,7 +1094,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
         // printf("Child %s\n", tokens[0]);
         if (group_id > 0) {
             if (setpgid(0, group_id) == -1) { // add child process to the process group
-                perror("Tracer setpgid to job_pgid failed");
+                // perror("Tracer setpgid to job_pgid failed");
                 _exit(1);
             }
         }
@@ -1111,7 +1132,7 @@ void execute_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExe
             _exit(0); // don't do anything, exit immediately
         } else {
             if (execvp_ignore_redirect(tokens[0], tokens, tokens_length) == -1) {
-                perror("execvp failed");
+                // perror("execvp failed");
                 /*
                 When execvp() fails I must check if it was due to non-existing command,
                 if it was -> I'm exiting with 127 (command not found), 
@@ -1150,7 +1171,7 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
     *pid = fork(); // creating Tracer process, now Main process will wait for it to finish execution
 
     if (*pid == -1) {
-        perror("Fork failed");
+        // perror("Fork failed");
         return;
     }
 
@@ -1160,7 +1181,7 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
 
         if (group_id > 0){
             if (setpgid(0, group_id) == -1) { // add tracer to the process group
-                perror("Tracer setpgid to job_pgid failed");
+                // perror("Tracer setpgid to job_pgid failed");
                 _exit(1);
             }
         }
@@ -1174,7 +1195,7 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
         tracee_pid = fork();
 
         if (tracee_pid == -1) {
-            perror("fork failed");
+            // perror("fork failed");
             print_execution_error();
             // Clean up resources and exit loop
             exit(1);
@@ -1184,7 +1205,7 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
             // printf("Child %s\n", tokens[0]);
             if (group_id > 0) {
                 if (setpgid(0, group_id) == -1) { // add child process to the process group
-                    perror("Tracer setpgid to job_pgid failed");
+                    // perror("Tracer setpgid to job_pgid failed");
                        _exit(1);
                 }
             }
@@ -1222,13 +1243,13 @@ void trace_custom_command(Token_t* tokens, u_int32_t tokens_length, CommandExecu
                 _exit(0); // don't do anything, exit immediately
             } else {
                 if (ptrace(PTRACE_TRACEME, 0, 0, 0) == -1) {
-                    perror("PTRACE_TRACEME failed");
+                    // perror("PTRACE_TRACEME failed");
                     _exit(1);
                 }
                 kill(getpid(), SIGSTOP);
 
                 if (execvp_ignore_redirect(tokens[0], tokens, tokens_length) == -1) {
-                    perror("execvp failed");
+                    // perror("execvp failed");
                     /*
                     When execvp() fails I must check if it was due to non-existing command,
                     if it was -> I'm exiting with 127 (command not found), 
@@ -1381,7 +1402,7 @@ pid_t start_dummy_leader() {
     pid_t pid = fork();
     
     if (pid == -1) {
-        perror("fork failed for dummy leader");
+        // perror("fork failed for dummy leader");
         return -1;
     }
 
@@ -1389,7 +1410,7 @@ pid_t start_dummy_leader() {
         
         
         if (setpgid(0, 0) == -1) {
-            perror("setpgid(0,0) failed in dummy leader");
+            // perror("setpgid(0,0) failed in dummy leader");
             _exit(1);
         }
         
@@ -1399,7 +1420,7 @@ pid_t start_dummy_leader() {
         
         char *cmd[] = {"sleep", "9999999", NULL}; 
         if (execvp(cmd[0], cmd) == -1) {
-            perror("execvp failed for dummy leader");
+            // perror("execvp failed for dummy leader");
             _exit(127);
         }
     }
@@ -1465,7 +1486,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
 
             if (!is_last) {
                 if (pipe(pipefd) == -1) {
-                    perror("pipe creation failed");
+                    // perror("pipe creation failed");
                     print_execution_error();
                     // Attempt to clean up and continue waiting for launched children
                     exit(1);
@@ -1520,7 +1541,7 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
         // fflush(stderr);
         // Use SIGKILL to terminate the sleep process quickly
         if (kill(group_id, SIGKILL) == -1 && errno != ESRCH) {
-            perror("kill dummy leader failed");
+            // perror("kill dummy leader failed");
         }
         // Wait for it to be reaped to avoid zombies
         waitpid(group_id, &status, 0); 
