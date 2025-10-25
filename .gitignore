@@ -7,3 +7,4 @@ killme.c
 sym.c
 ru
 valgrind*
+info.mk
