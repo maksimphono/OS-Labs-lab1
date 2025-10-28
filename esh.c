@@ -229,6 +229,8 @@ typedef struct {
 Token_t* tokenize(char*, u_int32_t*, char separator);
 void cleanup(char* raw_command);
 Handler_fn find_buildin_handler(Token_t cmd);
+
+const u_int32_t PATH_MAX = 200;
 /* <<helpers
 
  ▄▄    ▄▄  ▄▄▄▄▄▄▄▄   ▄▄▄▄▄▄   ▄▄          ▄▄▄▄   
@@ -364,7 +366,11 @@ void write_to_terminal(const char *message) {
 }
 
 void init_environment() {
-    const char* wd = getenv("PWD");
+    char wd[PATH_MAX];
+    if (getcwd(wd, sizeof(wd)) == NULL) {
+        print_execution_error();
+        exit(1);
+    }
 
     if (clearenv() != 0) {
         print_execution_error();
@@ -842,7 +848,6 @@ void handle_buildin_cd(Token_t* tokens, u_int32_t tokens_leng) {
         print_invalid_syntax();
         return;
     }
-    const u_int32_t PATH_MAX = 200;
     char* path_with_home = NULL;
     char* path = tokens[1];
 
