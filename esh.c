@@ -89,11 +89,6 @@ typedef enum {
 const u_int32_t SYSCALL_ARG_TYPES_LENGTH = 8;
 
 typedef unsigned long long reg_t; // data type to store value, read from 64-bit registers
-
-typedef char* Token_t;
-
-typedef void (*Handler_fn)(Token_t*, u_int32_t);
-
 struct {
     char* current_path;
     bool EXIT_GRACEFULLY;
@@ -214,12 +209,9 @@ const Syscall_arg_type* get_syscall_argument_types(reg_t syscall_num) {
     }
 }
 
-struct {
-    Token_t* lines;
-    u_int32_t lines_num;
-    u_int32_t curent_index;
-} Command_queue_context;
+typedef char* Token_t;
 
+typedef void (*Handler_fn)(Token_t*, u_int32_t);
 typedef struct {
     const char* cmd;
     Handler_fn handler;
@@ -237,6 +229,8 @@ typedef struct {
 Token_t* tokenize(char*, u_int32_t*, char separator);
 void cleanup(char* raw_command);
 Handler_fn find_buildin_handler(Token_t cmd);
+
+const u_int32_t PATH_MAX = 200;
 /* <<helpers
 
  ▄▄    ▄▄  ▄▄▄▄▄▄▄▄   ▄▄▄▄▄▄   ▄▄          ▄▄▄▄   
@@ -372,7 +366,11 @@ void write_to_terminal(const char *message) {
 }
 
 void init_environment() {
-    const char* wd = getenv("PWD");
+    char wd[PATH_MAX];
+    if (getcwd(wd, sizeof(wd)) == NULL) {
+        print_execution_error();
+        exit(1);
+    }
 
     if (clearenv() != 0) {
         print_execution_error();
@@ -438,18 +436,6 @@ void cleanup(char* raw_command){
     global_state.mode = NORMAL;
     if (raw_command != NULL)
         free(raw_command);
-}
-
-bool check_command(char* raw_command) {
-    const char* pattern = "^(\\s*\\|+)|(\\|+\\s*\\|+)|(\\|+\\s*>+)|(>+\\s*\\|+)|(<+)|(>{2,})|(\\|+\\s*)$"; // multiple pipes in row or spaces between pipes
-
-    if (check_regex(raw_command, pattern) == 0) {
-        //print_invalid_syntax();
-        //free(raw_command);
-        return false;
-    }
-
-    return true;
 }
 /*
  ▄▄▄▄▄▄▄▄    ▄▄▄▄    ▄▄   ▄▄▄  ▄▄▄▄▄▄▄▄  ▄▄▄   ▄▄    ▄▄▄▄   
@@ -781,26 +767,31 @@ Token_t* read_rules_from_file(Token_t filename) {
     fclose(rules_file);
 }
 
-char* read_command_from_terminal(Token_t** lines, u_int32_t* lines_num) {
+char* read_command_from_terminal() {
     char* raw_command = NULL;
     char* processed_raw_command = NULL;
-    const char* NEW_LINE_SYMBOL = "\\n";
-    bool state_reading_expression = false;
     size_t command_length = 0;
     ssize_t bytes_read = getline(&raw_command, &command_length, stdin);
     if (bytes_read == -1) {
+        free(raw_command);
         global_state.EXIT_GRACEFULLY = true;
         return NULL;
     }
-    //printf("Read command: %s\n", raw_command);
+    
+    const char* pattern = "^(\\s*\\|+)|(\\|+\\s*\\|+)|(\\|+\\s*>+)|(>+\\s*\\|+)|(<+)|(>{2,})|(\\|+\\s*)$"; // multiple pipes in row or spaces between pipes
+
+    if (check_regex(raw_command, pattern) == 0) {
+        print_invalid_syntax();
+        free(raw_command);
+        return NULL;
+    }
+
     processed_raw_command = (char*)malloc((bytes_read + 1) * sizeof(char));
 
     char* src = raw_command;
     char* dest = processed_raw_command;
-    *lines_num = 0;
 
     for (; *src != '\0' && *src != '\n'; src++) {
-        if (memcmp(src, NEW_LINE_SYMBOL, strlen(NEW_LINE_SYMBOL)) == 0) (*lines_num)++;
         if (*src == ' ') {
             if (
                 dest == processed_raw_command || 
@@ -831,54 +822,11 @@ char* read_command_from_terminal(Token_t** lines, u_int32_t* lines_num) {
     }
 
     processed_raw_command[processed_length] = '\0';
-
-    //printf("Lines num: %d", *lines_num);
-
-    if (*lines_num > 0) {
-        *lines = (Token_t*)malloc((*lines_num + 1) * sizeof(Token_t));
-        // printf("Read command: %s\n", processed_raw_command);
-
-        Token_t token = strtok(processed_raw_command, "\\n");
-
-        u_int32_t i = 0;
-
-        while (token != NULL) {
-            (*lines)[i] = (Token_t)malloc((strlen(token) + 1) * sizeof(char));
-            strcpy((*lines)[i], token);
-
-            token = strtok(NULL, "\\n");
-            i++;
-        }
-
-        (*lines)[*lines_num] = NULL;
-    }
+    // printf("Read command: %s\n", processed_raw_command);
 
     free(raw_command);
 
     return processed_raw_command;
-}
-
-char* get_next_command_line(Token_t** lines_queue, u_int32_t* lines_queue_len, u_int32_t* current_index) {
-    char* result;
-
-    if (*lines_queue != NULL && *current_index < *lines_queue_len) {
-        result = (*lines_queue)[*current_index];
-        (*current_index)++;
-        return result;
-    } else {
-        clean_tokens(*lines_queue, *lines_queue_len);
-        *current_index = 0;
-        *lines_queue_len = 0;
-        result = read_command_from_terminal(lines_queue, lines_queue_len);
-        if (*lines_queue != NULL && *lines_queue_len > 0) {
-            free(result);
-            //result = (char*)malloc((strlen((*lines_queue)[*current_index]) + 1) * sizeof(char));
-            //strcpy(result, (*lines_queue)[*current_index]);
-            result = (*lines_queue)[*current_index];
-            (*current_index)++;
-        }
-        return result;
-    }
 }
 
 /*
@@ -912,12 +860,20 @@ void handle_buildin_cd(Token_t* tokens, u_int32_t tokens_leng) {
         path = path_with_home;
     }
 
-    setenv("PWD", path, 1);
-
     if (chdir(path) == -1) {
         print_execution_error();
     }
     if (path_with_home != NULL) free(path_with_home);
+
+    char cwd[PATH_MAX];
+    if (getcwd(cwd, sizeof(cwd)) != NULL) {
+        if (setenv("PWD", cwd, 1) != 0) {
+            //perror("[CD] Warning: Failed to update PWD environment variable");
+            print_execution_error();
+        }
+    } else {
+        print_execution_error();
+    }
 }
 
 void handle_buildin_env(Token_t* tokens,  u_int32_t tokens_leng) {
@@ -1618,43 +1574,33 @@ CommandExecutionResult_t* execute_commands_worflow(char* _raw_command, CommandEx
 int main(int arg_n, char** arg_vc) {
     char* raw_command = NULL;
     CommandExecutionResult_t result = DEFAULT_EXECUTION_RESULT;
-    u_int32_t lines_num = 0;
-    u_int32_t current_line = 0;
-    Token_t* lines_queue;
 
     init_environment();
 
     while(1) {
-        if (current_line == lines_num)
-            print_prompt();
+        print_prompt();
 
         //printf("My PID: %d\n", getpid());
-
-        raw_command = get_next_command_line(&lines_queue, &lines_num, &current_line);
+        
+        raw_command = read_command_from_terminal();
 
         if (raw_command != NULL){
             //execute_single_command(raw_command, &result);
-            if (check_command(raw_command) == false){
-                print_invalid_syntax();
-            } else {
-                execute_commands_worflow(raw_command, &result);
-            }
+            execute_commands_worflow(raw_command, &result);
         }
 
         if (result.global_error) {
             print_execution_error();
-            clean_tokens(lines_queue, lines_num);
             cleanup(raw_command);
             clean_syscall_rules();
             exit(1);
         } else if (global_state.EXIT_GRACEFULLY) {
             clean_syscall_rules();
-            clean_tokens(lines_queue, lines_num);
-            //cleanup(raw_command);
+            cleanup(raw_command);
             exit(0);
         }
 
-        //cleanup(raw_command);
+        cleanup(raw_command);
         reset_syscall_rules();
         global_state.mode = NORMAL;
     }
